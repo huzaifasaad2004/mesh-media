@@ -38,6 +38,8 @@ export async function POST(_: Request, { params }: { params: { id: string } }) {
     // The two pushes below already reach everyone (with nicer titles) —
     // letting notifyUsers push too sent every chat message twice.
     push: false,
+    // Chat is instant on phone + web; an email per message is just noise.
+    email: false,
   }), sendBrowserPush(mentionIds, {
     ...pushBase,
     title: `${senderName} mentioned you`,

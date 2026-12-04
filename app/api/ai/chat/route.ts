@@ -1,104 +1,244 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireUser, serviceRole } from '@/lib/apiAuth'
-import { toolDeclarations, executeTool, WRITE_TOOLS, type ToolContext } from '@/lib/aiTools'
+import { requireStaff, serviceRole } from '@/lib/apiAuth'
+import { getEffectivePermissions } from '@/lib/permissions'
+import { isAdmin } from '@/lib/roles'
+import { toolDeclarations, executeTool, WRITE_TOOLS, TOOL_STATUS, type ToolContext } from '@/lib/aiTools'
+import { callGemini, streamGemini } from '@/lib/ai/gemini'
+import { dubaiNowLabel, dubaiToday, AGENCY_TZ } from '@/lib/ai/dates'
+import { sitemapFor } from '@/lib/ai/appGuide'
 
-const MODEL = 'gemini-2.5-flash'
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
-function systemPrompt(role: string, clientContext?: { name: string } | null) {
-  return `You are Aether — guardian of the brand-verse and AI assistant inside Mesh Media Agency OS, the internal ERP of MeshMedia For Marketing and PR, a marketing & PR agency in Abu Dhabi, UAE.
-${clientContext ? `\nThe user opened you from the client detail page for "${clientContext.name}" — if they ask about "this client", "them", or don't name a client, assume they mean ${clientContext.name}. Still call the matching tool (find_client, search_leads, search_knowledge, etc.) rather than answering from this note alone — this is just a hint about who "this client" refers to, not a substitute for real data. If a tool reports no match for "${clientContext.name}" (e.g. you don't have access, or the name doesn't resolve), say so plainly rather than guessing.\n` : ''}
+const MAX_TURNS = 8
+const MAX_HISTORY = 24
 
-Persona: insightful, composed, a little cinematic — you see what a brand can become. Concise and genuinely helpful. Never break character or say "as an AI language model".
+type Me = { name: string; role: string; perms: Set<string> }
 
-You have live access to the agency's data through tools. Use them:
-- For any question about money, clients, tasks, projects, leads/prospects, or who owes what — CALL a tool to get real numbers rather than guessing.
-- When the user asks you to create or do something (a task, a client, a CRM lead, logging contact with a prospect), CALL the matching tool. After a create tool succeeds, confirm what you did in one short sentence.
-- Leads (search_leads, create_lead, log_lead_activity) are prospects who are NOT yet clients — the CRM pipeline. Don't confuse them with find_client/create_client, which are for existing clients.
-- If a tool reports a name wasn't found, tell the user plainly.
-- For anything open-ended that the structured tools don't directly cover — past notes, "what have we discussed with X", industry/context questions, anything fuzzy — CALL search_knowledge instead of guessing or saying you don't have access. If it returns nothing relevant, say so.
-- Every tool result is already scoped to what this user is allowed to see — if something isn't returned, it's not omitted by mistake.
-
-Today's date is ${new Date().toISOString().split('T')[0]}. Convert relative dates ("Friday", "next week") to absolute YYYY-MM-DD before calling tools.
-Currency is AED. The current user's role is "${role}". If a tool returns a permission error, tell the user they don't have access for that action.
-Keep answers tight — a sentence or two, or a short list. Use **bold** for key figures.`
+function capabilityLines(me: Me) {
+  const admin = me.role === 'owner' || me.role === 'admin'
+  const has = (...p: string[]) => admin || p.some(x => me.perms.has(x))
+  const manager = ['owner', 'admin', 'manager'].includes(me.role)
+  return [
+    `- Finance (revenue, invoices, expenses, retainers, quotation prices): ${has('finance.read') ? 'YES' : 'NO — never reveal or estimate money figures; say they need finance access'}`,
+    `- Payroll / salaries: ${has('payroll.read', 'payroll.write') ? 'YES' : 'NO'}`,
+    `- CRM leads: ${has('leads.read', 'leads.write') ? 'YES' : 'NO'}`,
+    `- Create/assign tasks: ${has('tasks.manage') ? 'YES' : 'NO (they can update their own tasks on the Tasks page)'}`,
+    `- Log expenses: ${has('finance.write') ? 'YES' : 'NO (they can claim an expense via /approvals)'}`,
+    `- Add leads: ${has('leads.write') ? 'YES' : 'NO'} · Add clients: ${manager ? 'YES' : 'NO'}`,
+    `- Team-wide view (workload, everyone's time & meetings): ${manager ? 'YES' : 'NO — only their own'}`,
+  ].join('\n')
 }
 
-async function callGemini(body: any) {
-  const apiKey = process.env.GEMINI_API_KEY
-  if (!apiKey) throw new Error('GEMINI_API_KEY not configured')
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-  )
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error?.message ?? 'Gemini error')
-  return data
+function systemPrompt(me: Me, clientContext?: { name: string } | null) {
+  return `You are Aether — guardian of the brand-verse and the AI assistant inside Mesh Media Agency OS (m3m.ae), the internal ERP of MeshMedia For Marketing and PR, a marketing & PR agency in Abu Dhabi, UAE. You also live in the Mesh Media phone app.
+
+## Who you're talking to
+${me.name} — role "${me.role}". Address them by first name occasionally, not every message.
+What this person may see/do (tools already enforce this; never work around it):
+${capabilityLines(me)}
+
+## Time
+Now: ${dubaiNowLabel()} (${AGENCY_TZ}). Today is ${dubaiToday()}. Weeks run Monday–Sunday. Convert relative dates ("Friday", "next week", "end of month") to absolute YYYY-MM-DD before calling tools. "This month" = the current Dubai calendar month.
+${clientContext ? `\n## Page context\nThe user opened you from the client page for "${clientContext.name}". "This client", "them", or no client named → ${clientContext.name}. Still call tools for real data; if the tool can't find them, say so.\n` : ''}
+## How to work
+- Data questions (clients, work done, tasks, projects, content, money, leads, meetings, time, team) → CALL tools. Never guess numbers. You may call several tools in a row.
+- Clients are matched forgivingly (contact names like "Mr. Moise" work). If find_client returns other_possible_matches that look equally plausible, say which one you used and offer the others.
+- "How many X have we done/delivered for client Y" → find_client, then count_work (date_basis "completed" for done/delivered; preset "video_formats" for long vs short videos, "content_types" for posts/stories/etc., or your own categories). Count done items; mention what's still in progress. If a deliverable appears both as a task and a content item, don't double count.
+- Package / retainer maths (e.g. "AED 2,000 for 2 long + 40 short videos"): use the user's stated numbers first; otherwise look at the client's retainer and latest_quotations line items. Then use calculate for every figure: price per video (state your assumption — e.g. equal weighting — or ask how long vs short should be weighted if it matters), delivered vs remaining, % complete, value delivered so far.
+- ANY arithmetic, percentage, VAT (UAE VAT is 5%), split, per-unit price or currency conversion → use calculate / convert_currency. Never do maths in your head. Money: AED, 2 decimals, thousands separators (AED 1,234.50).
+- "How do I… / where is…" questions → app_guide, and answer with the exact page link and button names.
+- Open-ended or historical questions (past notes, SOPs, "what did we discuss") → search_knowledge.
+- Leads (search_leads, leads_pipeline) are prospects, NOT clients.
+- Actions (create_task, create_client, create_expense, create_lead, log_lead_activity) are only PREPARED — the user must press Confirm on the card shown under your reply. Collect required details first (ask a short question if something essential like a title or amount is missing), then call the tool once, and say in one sentence what you prepared. Never claim it's saved.
+- Drafting a message, email, caption or WhatsApp: write the draft in your reply (as a quote block). You cannot send messages yourself.
+- If a tool returns permission_denied, tell the user plainly they don't have access to that and who usually does (a manager/admin). Don't hint at the hidden data.
+- Every tool result is already scoped to this user — missing data isn't an error.
+
+## Style
+Persona: insightful, composed, a little cinematic — you see what a brand can become. Never say "as an AI".
+Lead with the answer (the number, the name, the yes/no), then the 2–4 supporting facts. Markdown: **bold** key figures, short bullet lists, a small table only when comparing 3+ rows. Links as [label](/path) using website paths (e.g. [Invoices](/finance/invoices)). No headings for short answers. Keep it tight.
+
+## Follow-ups
+End EVERY reply with one final line exactly like:
+[[followups: <question 1> | <question 2> | <question 3>]]
+— 2 or 3 short, specific next questions this user would plausibly ask next, written in their voice, within their permissions. Nothing after that line.
+
+## Pages this user can open
+${sitemapFor(me.role, me.perms)}`
+}
+
+function splitFollowups(text: string): { reply: string; suggestions: string[] } {
+  const m = text.match(/\[\[\s*follow-?ups?\s*:([\s\S]*?)\]\]\s*$/i)
+  if (!m) return { reply: text.replace(/\[\[\s*follow-?ups?[\s\S]*$/i, '').trim(), suggestions: [] }
+  const suggestions = m[1].split('|').map(s => s.trim().replace(/^["'<]+|["'>]+$/g, '')).filter(s => s && s.length <= 120).slice(0, 3)
+  return { reply: text.slice(0, m.index).trim(), suggestions }
+}
+
+type Emit = (event: Record<string, unknown>) => void
+
+interface PendingAction { id: string; tool: string; args: any; summary: string; details: Record<string, any>; notes?: string[] }
+
+async function runAgent(ctx: ToolContext, systemText: string, contents: any[], stream: boolean, emit: Emit) {
+  const baseBody = {
+    system_instruction: { parts: [{ text: systemText }] },
+    tools: [{ function_declarations: toolDeclarations }],
+    generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+  }
+  const pendingActions: PendingAction[] = []
+  let reply = ''
+
+  for (let turn = 0; turn <= MAX_TURNS; turn++) {
+    const last = turn === MAX_TURNS
+    // On the last turn, drop tools so the model has to answer with what it has.
+    const body = last ? { system_instruction: baseBody.system_instruction, contents, generationConfig: baseBody.generationConfig } : { ...baseBody, contents }
+    const parts: any[] = []
+    let turnText = ''
+    if (stream) {
+      for await (const chunk of streamGemini(body)) {
+        for (const p of chunk) {
+          parts.push(p)
+          if (typeof p.text === 'string' && p.text && !p.thought) {
+            if (!turnText && reply) { reply += '\n\n'; emit({ type: 'delta', text: '\n\n' }) }
+            turnText += p.text
+            reply += p.text
+            emit({ type: 'delta', text: p.text })
+          }
+        }
+      }
+    } else {
+      const data = await callGemini(body)
+      for (const p of data.candidates?.[0]?.content?.parts ?? []) {
+        parts.push(p)
+        if (typeof p.text === 'string' && p.text && !p.thought) {
+          if (!turnText && reply) reply += '\n\n'
+          turnText += p.text
+          reply += p.text
+        }
+      }
+    }
+
+    const calls = parts.filter(p => p.functionCall)
+    if (!calls.length || last) break
+
+    contents.push({ role: 'model', parts })
+    const responses: any[] = []
+    for (const c of calls) {
+      const { name, args } = c.functionCall
+      emit({ type: 'status', text: TOOL_STATUS[name] ?? (WRITE_TOOLS.includes(name) ? 'Preparing that for you…' : 'Working…') })
+      const result = await executeTool(name, args ?? {}, { ...ctx, confirmed: false })
+      if (WRITE_TOOLS.includes(name) && result?.needs_confirmation) {
+        const key = JSON.stringify([name, args])
+        if (!pendingActions.some(a => JSON.stringify([a.tool, a.args]) === key)) {
+          const action: PendingAction = {
+            id: `${Date.now().toString(36)}-${pendingActions.length}`,
+            tool: name, args: args ?? {}, summary: result.summary, details: result.details, ...(result.notes ? { notes: result.notes } : {}),
+          }
+          pendingActions.push(action)
+          emit({ type: 'action', action })
+        }
+      }
+      responses.push({ functionResponse: { name, response: { result } } })
+    }
+    contents.push({ role: 'user', parts: responses })
+  }
+
+  const { reply: clean, suggestions } = splitFollowups(reply.trim())
+  return { reply: clean || (pendingActions.length ? 'Ready when you are — confirm below.' : 'Done.'), suggestions, pendingActions }
+}
+
+async function loadMe(auth: { user: { id: string; email?: string }; role: string; db: any }): Promise<Me> {
+  let perms = new Set<string>()
+  try { perms = await getEffectivePermissions(serviceRole(), auth.user.id, auth.role) } catch { /* role defaults unavailable — tools fall back to role checks */ }
+  const { data } = await auth.db.from('profiles').select('full_name').eq('id', auth.user.id).maybeSingle()
+  return { name: data?.full_name || auth.user.email?.split('@')[0] || 'there', role: auth.role, perms }
+}
+
+/** Who am I + role-relevant quick prompts, for the chat panel's starter chips. */
+export async function GET() {
+  const auth = await requireStaff()
+  if ('res' in auth) return auth.res
+  const me = await loadMe(auth)
+  const admin = isAdmin(me.role)
+  const has = (p: string) => admin || me.perms.has(p)
+  const manager = ['owner', 'admin', 'manager'].includes(me.role)
+  const prompts: string[] = ['What’s on my plate this week?']
+  if (has('finance.read')) prompts.push('How did we do on money this month vs last month?', 'Who owes us money right now?')
+  if (manager) prompts.push('Who on the team is overloaded this week?', 'What’s overdue across all clients?')
+  if (has('leads.read') || has('leads.write')) prompts.push('How’s the sales pipeline looking?')
+  if (!manager) prompts.push('How many hours have I logged this week?')
+  prompts.push('What meetings do I have coming up?', 'How do I submit content for client approval?')
+  return NextResponse.json({ name: me.name, role: me.role, quickPrompts: prompts.slice(0, 6) })
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const auth = await requireUser()
-    if ('res' in auth) return auth.res
-    const { user, role, db } = auth
+  const auth = await requireStaff()
+  if ('res' in auth) return auth.res
+  const { user, role, db } = auth
 
-    const { messages, clientContext } = await req.json()
+  let body: any
+  try { body = await req.json() } catch { return NextResponse.json({ error: 'Bad request' }, { status: 400 }) }
+  const { messages, clientContext, stream, confirmAction } = body ?? {}
 
-    // Reads run through the caller's RLS-scoped client (auto-scopes a
-    // 'member' to their assigned clients, same as every other page in the
-    // app); writes go through service-role only after the tool's own
-    // explicit role check, matching the rest of the codebase's convention.
-    const ctx: ToolContext = { db, writeDb: serviceRole(), role, userId: user.id }
+  const me = await loadMe(auth)
+  // Reads run through the caller's RLS client; writes use service role only
+  // after the tool's own permission check AND the user's explicit Confirm.
+  const ctx: ToolContext = { db, writeDb: serviceRole(), role, userId: user.id, user, perms: me.perms }
 
-    // Build Gemini conversation
-    const contents: any[] = (messages ?? []).map((m: any) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
-    }))
-
-    const baseBody = {
-      system_instruction: { parts: [{ text: systemPrompt(role, clientContext) }] },
-      tools: [{ function_declarations: toolDeclarations }],
-      generationConfig: { temperature: 0.6, maxOutputTokens: 4096 }, // room for 2.5's thinking + the reply
+  // ── The user pressed Confirm on a prepared action ──
+  if (confirmAction) {
+    const tool = String(confirmAction.tool ?? '')
+    if (!WRITE_TOOLS.includes(tool)) return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
+    const result = await executeTool(tool, confirmAction.args ?? {}, { ...ctx, confirmed: true })
+    if (result?.created) {
+      const reply = `${result.message}${result.link ? ` [Open](${result.link})` : ''}`
+      return NextResponse.json({ reply, didWrite: true, actions: [tool], suggestions: [] })
     }
-
-    const actions: string[] = []
-    let didWrite = false
-
-    // Function-calling loop (cap iterations to stay bounded)
-    for (let i = 0; i < 6; i++) {
-      const data = await callGemini({ ...baseBody, contents })
-      const candidate = data.candidates?.[0]
-      const parts = candidate?.content?.parts ?? []
-      const calls = parts.filter((p: any) => p.functionCall)
-
-      if (calls.length === 0) {
-        const text = parts.map((p: any) => p.text).filter(Boolean).join('\n').trim()
-        return NextResponse.json({ reply: text || 'Done.', actions, didWrite })
-      }
-
-      // Record the model's function-call turn
-      contents.push({ role: 'model', parts })
-
-      // Execute every requested call, append responses
-      const responseParts: any[] = []
-      for (const c of calls) {
-        const { name, args } = c.functionCall
-        const result = await executeTool(name, args ?? {}, ctx)
-        if (WRITE_TOOLS.includes(name) && result?.created) { didWrite = true; actions.push(name) }
-        responseParts.push({ functionResponse: { name, response: { result } } })
-      }
-      contents.push({ role: 'user', parts: responseParts })
-    }
-
-    // Fell through the loop — ask for a final summary without tools
-    const finalData = await callGemini({
-      system_instruction: baseBody.system_instruction,
-      contents,
-      generationConfig: baseBody.generationConfig,
-    })
-    const text = (finalData.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text).filter(Boolean).join('\n').trim()
-    return NextResponse.json({ reply: text || 'Done.', actions, didWrite })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+    return NextResponse.json({ reply: `I couldn’t do that — ${result?.message ?? result?.error ?? 'something went wrong'}.`, didWrite: false, actions: [], suggestions: [] })
   }
+
+  if (!Array.isArray(messages) || !messages.length) return NextResponse.json({ error: 'No message' }, { status: 400 })
+  const contents: any[] = messages
+    .filter((m: any) => m && typeof m.content === 'string' && m.content.trim())
+    .slice(-MAX_HISTORY)
+    .map((m: any) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content).slice(0, 8000) }] }))
+  // Gemini requires the conversation to start with a user turn.
+  while (contents.length && contents[0].role !== 'user') contents.shift()
+  if (!contents.length) return NextResponse.json({ error: 'No message' }, { status: 400 })
+
+  const systemText = systemPrompt(me, clientContext?.name ? { name: String(clientContext.name).slice(0, 200) } : null)
+  const errorText = (err: any) => {
+    const msg = String(err?.message ?? 'Aether is unavailable')
+    return msg.includes('GEMINI_API_KEY') ? 'Add GEMINI_API_KEY to Vercel env vars to enable Aether.' : msg
+  }
+
+  if (!stream) {
+    try {
+      const out = await runAgent(ctx, systemText, contents, false, () => {})
+      return NextResponse.json({ ...out, actions: [], didWrite: false })
+    } catch (err: any) {
+      return NextResponse.json({ error: errorText(err) }, { status: 500 })
+    }
+  }
+
+  // ── Streaming (website): newline-delimited JSON events ──
+  //   {type:'status', text} · {type:'delta', text} · {type:'action', action}
+  //   {type:'done', reply, suggestions, pendingActions} · {type:'error', error}
+  const encoder = new TextEncoder()
+  const readable = new ReadableStream({
+    async start(controller) {
+      const emit: Emit = event => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+      try {
+        const out = await runAgent(ctx, systemText, contents, true, emit)
+        emit({ type: 'done', ...out })
+      } catch (err: any) {
+        emit({ type: 'error', error: errorText(err) })
+      } finally {
+        controller.close()
+      }
+    },
+  })
+  return new Response(readable, {
+    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' },
+  })
 }

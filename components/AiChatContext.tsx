@@ -2,7 +2,28 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export interface Message { role: 'user' | 'assistant'; content: string }
+export interface PendingAction {
+  id: string
+  tool: string
+  args: Record<string, unknown>
+  summary: string
+  details: Record<string, unknown>
+  notes?: string[]
+  state?: 'pending' | 'confirming' | 'done' | 'cancelled' | 'error'
+}
+
+export interface Message {
+  role: 'user' | 'assistant'
+  content: string
+  /** Follow-up question chips Aether suggested after this reply. */
+  suggestions?: string[]
+  /** Actions Aether prepared that wait for the user's Confirm. */
+  actions?: PendingAction[]
+  /** True while the reply is still streaming in. */
+  streaming?: boolean
+  /** "Looking up the client…" while tools run. */
+  status?: string
+}
 export interface ClientContext { name: string }
 
 interface PendingPrompt { text: string; nonce: number }
@@ -24,13 +45,15 @@ interface AiChatState {
   clearPendingPrompt: () => void
   /** Open Aether, optionally scoped to a client, and send this prompt immediately. */
   ask: (prompt: string, context?: ClientContext) => void
+  /** Start a fresh conversation (keeps the client tag). */
+  resetConversation: () => void
 }
 
 const AiChatCtx = createContext<AiChatState | null>(null)
 
 const WELCOME: Message = {
   role: 'assistant',
-  content: "I'm **Aether**. I can see your live financials, clients, projects and tasks — and I can create tasks and clients for you. What do you need?",
+  content: "I'm **Aether**. Ask me about clients, work delivered, tasks, meetings, leads or money (if you have finance access) — or tap the mic and just talk. I do the maths exactly, and I can prepare tasks, expenses and leads for you to confirm.",
 }
 
 export function AiChatProvider({ children }: { children: ReactNode }) {
@@ -50,10 +73,12 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     setPendingPrompt({ text: prompt, nonce: Date.now() })
   }, [])
 
+  const resetConversation = useCallback(() => { setMessages([WELCOME]); setError('') }, [])
+
   return (
     <AiChatCtx.Provider value={{
       open, setOpen, messages, setMessages, loading, setLoading, error, setError,
-      clientContext, setClientContext, clearClientContext, pendingPrompt, clearPendingPrompt, ask,
+      clientContext, setClientContext, clearClientContext, pendingPrompt, clearPendingPrompt, ask, resetConversation,
     }}>
       {children}
     </AiChatCtx.Provider>
