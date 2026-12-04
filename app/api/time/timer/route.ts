@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient as createAdmin } from '@supabase/supabase-js'
-import { createClient } from '@/lib/supabase/server'
+import { requireStaff } from '@/lib/apiAuth'
 
-const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
-
-async function getUser() {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  return user
-}
+// Staff only, and everything runs through the caller's own database session
+// (row-level security: your own time entries). Joined task/project/client
+// names therefore only appear for things you're allowed to see — this used
+// the service role before, so any signed-in user could attach a random
+// task/client id to an entry and read its name back.
 
 // Current running timer (if any)
 export async function GET() {
-  const user = await getUser()
-  if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-  const { data } = await admin()
+  const auth = await requireStaff()
+  if ('res' in auth) return auth.res
+  const { user, db } = auth
+  const { data } = await db
     .from('time_entries')
     .select('*, task:tasks(title), project:projects(name), client:clients(company_name)')
     .eq('user_id', user.id)
@@ -28,10 +26,10 @@ export async function GET() {
 
 // Start a timer (stops any already-running one first)
 export async function POST(req: NextRequest) {
-  const user = await getUser()
-  if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  const auth = await requireStaff()
+  if ('res' in auth) return auth.res
+  const { user, db } = auth
   const b = await req.json()
-  const db = admin()
 
   // Stop any running timer
   const { data: running } = await db.from('time_entries')
@@ -57,9 +55,9 @@ export async function POST(req: NextRequest) {
 
 // Stop the running timer
 export async function PATCH() {
-  const user = await getUser()
-  if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-  const db = admin()
+  const auth = await requireStaff()
+  if ('res' in auth) return auth.res
+  const { user, db } = auth
   const { data: running } = await db.from('time_entries')
     .select('id, started_at').eq('user_id', user.id).not('started_at', 'is', null).is('ended_at', null)
     .order('started_at', { ascending: false }).limit(1).maybeSingle()

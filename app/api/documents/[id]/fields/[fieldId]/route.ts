@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { serviceRole } from '@/lib/apiAuth'
-import { isStaff } from '@/lib/roles'
+import { isAdmin, isStaff } from '@/lib/roles'
+import { hasPermission } from '@/lib/permissions'
 import { notifyUsers } from '@/lib/notify'
 import { mergeFieldsIntoPdf } from '@/lib/pdf/mergeDocument'
 import { renderCertificatePdf } from '@/lib/pdf/CertificatePdf'
@@ -25,6 +26,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     .eq('id', params.id).single()
   if (docError || !document) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
   if (document.status === 'cancelled') return NextResponse.json({ error: 'This document was cancelled' }, { status: 400 })
+  // A completed document is final — nobody can rewrite a signature after the fact.
+  if (document.status === 'signed') return NextResponse.json({ error: 'This document is already fully signed' }, { status: 409 })
 
   const { data: field, error: fieldError } = await db.from('document_fields')
     .select('*').eq('id', params.fieldId).eq('document_id', params.id).single()
@@ -33,6 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const { data: recipient } = await db.from('document_recipients').select('*').eq('id', field.recipient_id).single()
   if (!recipient) return NextResponse.json({ error: 'Recipient not found' }, { status: 404 })
+  if (recipient.signed_at) return NextResponse.json({ error: 'This signer has already finished signing' }, { status: 409 })
 
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null
   let filledByUserId: string | null = null
@@ -44,10 +48,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in, or use your personal signing link' }, { status: 401 })
-    const { data: profile } = await db.from('profiles').select('role, email').eq('id', user.id).single()
-    const myEmail = (profile?.email ?? user.email ?? '').toLowerCase()
-    const emailMatches = myEmail === recipient.email.toLowerCase()
-    const staffCanActAsAgency = isStaff(profile?.role) && recipient.role === 'agency'
+    const { data: profile } = await db.from('profiles').select('role').eq('id', user.id).single()
+    // The verified sign-in email — never the editable profiles.email copy.
+    const myEmail = (user.email ?? '').toLowerCase()
+    const emailMatches = !!myEmail && myEmail === recipient.email.toLowerCase()
+    // Signing for the agency needs the documents permission (not just any staff login, e.g. a viewer).
+    const staffCanActAsAgency = recipient.role === 'agency' && isStaff(profile?.role)
+      && (isAdmin(profile?.role) || await hasPermission(db, user.id, profile!.role, 'documents.write'))
     // A portal user signs their own company's 'client' boxes even when their login email
     // differs from the address typed on the document — unless another recipient on this
     // document is them by email, in which case only that recipient's boxes are theirs.

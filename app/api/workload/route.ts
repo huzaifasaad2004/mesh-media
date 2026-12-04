@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
+import { taskVisibilityFilter } from '@/lib/taskVisibility'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -23,7 +24,8 @@ export async function GET() {
   const db = admin()
   const [{ data: staff }, { data: tasks }, { data: times }] = await Promise.all([
     db.from('profiles').select('id, full_name, email, role').neq('role', 'client').order('full_name'),
-    db.from('tasks').select('assigned_to, status').neq('status', 'done'),
+    // Only count tasks this manager may see — someone's "Only me" to-dos stay out of the numbers.
+    db.from('tasks').select('assigned_to, status').neq('status', 'done').or(taskVisibilityFilter(user.id, me.role)),
     db.from('time_entries').select('user_id, minutes').gte('entry_date', startOfWeek()).not('ended_at', 'is', null),
   ])
 

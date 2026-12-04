@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
+import { isStaff } from '@/lib/roles'
 import { notifyUsers } from '@/lib/notify'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -29,6 +30,9 @@ export async function POST(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  // Leave/expense/purchase requests are for the team — not client or contractor logins.
+  const { data: requesterProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (!isStaff(requesterProfile?.role)) return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
 
   const b = await req.json()
   if (!b.title || !b.type) return NextResponse.json({ error: 'Type and title are required' }, { status: 400 })

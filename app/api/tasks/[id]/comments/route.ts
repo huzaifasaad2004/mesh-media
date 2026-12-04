@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireUser, serviceRole } from '@/lib/apiAuth'
+import { requireStaff, serviceRole } from '@/lib/apiAuth'
 import { notifyUsers } from '@/lib/notify'
+import { canSeeTask } from '@/lib/taskVisibility'
 
 // RLS-scoped: managers+/viewer see all comments, a member only sees
 // comments on tasks assigned to them (same scoping as the tasks table).
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireUser()
+  const auth = await requireStaff()
   if ('res' in auth) return auth.res
   const { data, error } = await auth.db
     .from('task_comments')
@@ -18,18 +19,20 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
 // Body: { comment }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireUser()
+  // Staff only — clients/contractors used to be able to comment on any task id.
+  const auth = await requireStaff()
   if ('res' in auth) return auth.res
+  if (auth.role === 'viewer') return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
   const { comment } = await req.json()
   if (!comment?.trim()) return NextResponse.json({ error: 'Comment cannot be empty' }, { status: 400 })
 
   const db = serviceRole()
-  const { data: task } = await db.from('tasks').select('id, title, assigned_to, created_by').eq('id', params.id).single()
-  if (!task) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+  const { data: task } = await db.from('tasks').select('id, title, assigned_to, created_by, visibility').eq('id', params.id).single()
+  if (!task || !canSeeTask(task, auth.user.id, auth.role)) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
 
-  // A member may only comment on a task actually assigned to them —
-  // managers+ can comment on anything, mirroring RLS.
-  if (auth.role === 'member' && task.assigned_to !== auth.user.id) {
+  // A member may only comment on a task actually assigned to them (or their
+  // own to-do) — managers+ can comment on anything they can see, mirroring RLS.
+  if (auth.role === 'member' && task.assigned_to !== auth.user.id && task.created_by !== auth.user.id) {
     return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
   }
 

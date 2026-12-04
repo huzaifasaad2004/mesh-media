@@ -31,7 +31,12 @@ async function run(req: NextRequest) {
     if (content.trim()) rows.push({ entity_type: 'project', entity_id: p.id, client_id: p.client_id, content })
   }
 
-  const { data: tasks } = await db.from('tasks').select('id, title, description, status, priority, client_id')
+  // Only team-visible tasks go into AI search; drop rows for any task that
+  // has since been made "Only me" / "Me + managers".
+  const { data: tasks } = await db.from('tasks').select('id, title, description, status, priority, client_id').eq('visibility', 'team')
+  const { data: hiddenTasks } = await db.from('tasks').select('id').neq('visibility', 'team')
+  const hiddenIds = (hiddenTasks ?? []).map((t) => t.id)
+  if (hiddenIds.length) await db.from('embeddings').delete().eq('entity_type', 'task').in('entity_id', hiddenIds)
   for (const t of tasks ?? []) {
     const content = [t.title, t.status, t.priority, t.description].filter(Boolean).join(' — ')
     if (content.trim()) rows.push({ entity_type: 'task', entity_id: t.id, client_id: t.client_id, content })

@@ -5,6 +5,10 @@ import { logActivity } from '@/lib/activityLog'
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireRoles(OPS_WRITE)
   if ('res' in auth) return auth.res
+  // Only files this person can actually see (members: their assigned clients) —
+  // the service role below would otherwise let any member touch any file.
+  const { data: visible } = await auth.db.from('files').select('id').eq('id', params.id).maybeSingle()
+  if (!visible) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const db = serviceRole()
 
   const { data: existing } = await db.from('files').select('name, storage_path').eq('id', params.id).single()

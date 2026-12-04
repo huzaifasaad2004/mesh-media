@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff, requireTasksManage, serviceRole, stripProtected } from '@/lib/apiAuth'
+import { OPS_WRITE, requireStaff, requireTasksManage, requireUser, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
 import { attachTaskImageUrls } from '@/lib/taskAttachments'
 import { normalizeTaskReferenceUrl } from '@/lib/taskReference'
+import { isTaskVisibility, taskAuditLabel } from '@/lib/taskVisibility'
 
 export async function GET() {
   const auth = await requireStaff()
@@ -17,21 +18,45 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  // Only holders of tasks.manage (managers+ by default, editable in the
-  // permissions matrix) can create/assign tasks — members can update status
-  // on tasks already assigned to them (see PUT), not create or assign new ones.
-  const auth = await requireTasksManage()
+  // Holders of tasks.manage (managers+ by default, editable in the
+  // permissions matrix) can create and assign any task. Every other working
+  // team member may only create their OWN to-do: assigned to themselves (or
+  // nobody), with no client/project attached.
+  const auth = await requireUser()
   if ('res' in auth) return auth.res
+  const managesAuth = await requireTasksManage()
+  const isManager = !('res' in managesAuth)
+  if (!isManager && !OPS_WRITE.includes(auth.role)) {
+    return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
+  }
+
   const body = stripProtected(await req.json())
   try {
     body.reference_url = normalizeTaskReferenceUrl(body.reference_url)
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid reference link' }, { status: 400 })
   }
+
+  if (body.visibility == null || body.visibility === '') body.visibility = 'team'
+  if (!isTaskVisibility(body.visibility)) {
+    return NextResponse.json({ error: 'Choose who can see this task' }, { status: 400 })
+  }
+  if (!isManager) {
+    if (body.assigned_to && body.assigned_to !== auth.user.id) {
+      return NextResponse.json({ error: 'You can only create tasks for yourself' }, { status: 403 })
+    }
+    body.assigned_to = auth.user.id
+    body.client_id = null
+    body.project_id = null
+  }
+  if (body.visibility === 'private' && body.assigned_to && body.assigned_to !== auth.user.id) {
+    return NextResponse.json({ error: 'An "Only me" task can only be assigned to yourself' }, { status: 400 })
+  }
+
   const db = serviceRole()
   const { data, error } = await db.from('tasks').insert({ ...body, created_by: auth.user.id }).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-  await logActivity(auth.user, 'create', 'task', data.id, data.title)
+  await logActivity(auth.user, 'create', 'task', data.id, taskAuditLabel(data))
 
   if (data.assigned_to && data.assigned_to !== auth.user.id) {
     await notifyUsers(db, {

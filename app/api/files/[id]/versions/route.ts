@@ -28,6 +28,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireRoles(OPS_WRITE)
   if ('res' in auth) return auth.res
+  // Only files this person can actually see (members: their assigned clients) —
+  // the service role below would otherwise let any member touch any file.
+  const { data: visible } = await auth.db.from('files').select('id').eq('id', params.id).maybeSingle()
+  if (!visible) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
   const db = serviceRole()
   const { data: original } = await db.from('files').select('*').eq('id', params.id).single()
