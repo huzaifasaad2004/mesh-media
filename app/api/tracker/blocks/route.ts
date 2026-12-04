@@ -52,7 +52,10 @@ export async function POST(req: NextRequest) {
     if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 })
     screenshotStatus = 'ok'
   } else if (storagePath) {
-    screenshotStatus = 'ok'
+    // A re-send without a screenshot replaces the block: the tracker dropped
+    // the image (e.g. it was taken after the person walked away).
+    await db.storage.from(TRACKER_BUCKET).remove([storagePath])
+    storagePath = null
   }
 
   const { data, error } = await db.from('tracker_blocks').upsert({

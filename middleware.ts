@@ -82,6 +82,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request })
   }
 
+  if (!user && !isPublicPath && request.nextUrl.pathname.startsWith('/api/')) {
+    return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+  }
+
   if (!user && !isAuthPage && !isPublicPath && !isSetPassword) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
