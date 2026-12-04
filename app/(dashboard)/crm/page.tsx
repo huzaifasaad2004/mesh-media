@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, Trash2, LayoutGrid, List, Search, Trophy, XCircle, ArrowRight, Phone, Users2, Mail, MessageCircle, StickyNote, CalendarClock } from 'lucide-react'
+import { Plus, Trash2, LayoutGrid, List, Search, Trophy, XCircle, ArrowRight, Phone, Users2, Mail, MessageCircle, StickyNote, CalendarClock, Zap, Megaphone } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import Pagination from '@/components/ui/Pagination'
 import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { LEAD_SOURCES } from '@/lib/leads'
+import LeadSources from '@/components/crm/LeadSources'
 
 const PAGE_SIZE = 10
 const today = () => new Date().toISOString().split('T')[0]
@@ -35,6 +36,18 @@ export default function CrmPage() {
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<any | null>(null)
   const toast = useToast()
+  // Back from Facebook's login (/crm?leadSources=meta-pick) → open Lead sources.
+  const [sourcesParam, setSourcesParam] = useState<string | null>(null)
+  const [showSources, setShowSources] = useState(false)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('leadSources')
+    if (q) { setSourcesParam(q); setShowSources(true) }
+  }, [])
+  useEffect(() => {
+    if (sourcesParam === 'meta-failed') toast.error('Facebook connection failed — please try again.')
+    if (sourcesParam === 'meta-cancelled') toast.error('Facebook connection was cancelled.')
+    if (sourcesParam === 'meta-not-configured') toast.error('The Facebook connection isn’t set up on the server yet.')
+  }, [sourcesParam, toast])
 
   const fetchLeads = useCallback(async () => {
     try {
@@ -178,6 +191,9 @@ export default function CrmPage() {
               <List className="w-4 h-4" />
             </button>
           </div>
+          <button className="btn-secondary" onClick={() => setShowSources(true)} title="Facebook, Instagram & Google Ads lead forms">
+            <Zap className="w-4 h-4" /> Lead sources
+          </button>
           <button className="btn-primary" onClick={() => { setEditing(null); setShowModal(true) }}>
             <Plus className="w-4 h-4" /> New Lead
           </button>
@@ -296,6 +312,10 @@ export default function CrmPage() {
         </div>
       )}
 
+      <Modal isOpen={showSources} onClose={() => { setShowSources(false); window.history.replaceState(null, '', '/crm') }} title="Lead sources" size="lg">
+        <LeadSources profiles={profiles} pick={sourcesParam === 'meta-pick'} onImported={fetchLeads} />
+      </Modal>
+
       <Modal
         isOpen={showModal}
         onClose={() => { setShowModal(false); setEditing(null) }}
@@ -413,6 +433,8 @@ function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patch
           {!lead.converted_client_id && <button className="underline font-medium" onClick={reopen}>Reopen</button>}
         </div>
       )}
+
+      {lead?.ad_details && <AdDetails d={lead.ad_details} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="sm:col-span-2">
@@ -536,6 +558,32 @@ function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patch
             })}
             {activities.length === 0 && <p className="text-xs text-taupe-500">No activity logged yet.</p>}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Where a captured lead came from: platform, campaign, ad, form + answers. */
+function AdDetails({ d }: { d: any }) {
+  const rows: [string, string | null | undefined][] = [
+    ['Platform', d.platform_label], ['Campaign', d.campaign_name], ['Ad set', d.adset_name], ['Ad', d.ad_name],
+    ['Form', d.form_name], ['Page / account', d.page ?? d.account],
+    ['Submitted', d.submitted_at ? formatDate(d.submitted_at) : null],
+  ]
+  return (
+    <div className="rounded-lg border border-sand-300 bg-paper-100 p-3.5 text-sm">
+      <p className="text-xs font-semibold text-taupe-600 mb-2 flex items-center gap-1.5"><Megaphone className="w-3.5 h-3.5" /> From an ad</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+        {rows.filter(([, v]) => v).map(([k, v]) => (
+          <p key={k}><span className="text-taupe-500">{k}: </span><span className="text-ink">{v}</span></p>
+        ))}
+      </div>
+      {Array.isArray(d.answers) && d.answers.length > 0 && (
+        <div className="mt-2 pt-2 border-t border-sand-300 space-y-1">
+          {d.answers.map((a: any, i: number) => (
+            <p key={i}><span className="text-taupe-500">{a.question}: </span><span className="text-ink">{a.answer}</span></p>
+          ))}
         </div>
       )}
     </div>

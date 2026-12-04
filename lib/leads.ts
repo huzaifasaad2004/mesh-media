@@ -18,11 +18,16 @@ export const LEAD_SELECT =
   '*, stage:pipeline_stages(id, name, position), assignee:profiles!leads_assigned_to_fkey(id, full_name, avatar_url)'
 
 export const LEAD_SOURCES = [
-  { value: 'referral',         label: 'Referral' },
+  { value: 'facebook',         label: 'Facebook Ads' },
   { value: 'instagram',        label: 'Instagram' },
+  { value: 'google_ads',       label: 'Google Ads' },
+  { value: 'referral',         label: 'Referral' },
   { value: 'website',          label: 'Website' },
   { value: 'cold_outreach',    label: 'Cold Outreach' },
   { value: 'event',            label: 'Event' },
   { value: 'existing_network', label: 'Existing Network' },
+  { value: 'tiktok',           label: 'TikTok' },
+  { value: 'linkedin',         label: 'LinkedIn' },
+  { value: 'whatsapp',         label: 'WhatsApp' },
   { value: 'other',            label: 'Other' },
 ]
