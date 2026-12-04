@@ -3,6 +3,7 @@ import { requirePayrollWrite, serviceRole } from '@/lib/apiAuth'
 import { sendPayslipEmail } from '@/lib/payslip'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
+import { recordSalaryExpense } from '@/lib/salaryExpenses'
 
 // Generates this month's payment for every active MONTHLY salary that
 // doesn't already have one for the current period. Safe to call repeatedly —
@@ -41,6 +42,9 @@ export async function POST(_req: NextRequest) {
     }).select().single()
 
     if (error || !payment) { skipped.push(`${salary.profile?.full_name ?? salary.profile_id} (error)`); continue }
+
+    // Book it as this month's salary expense (converted to AED).
+    await recordSalaryExpense(db, payment.id, user.id).catch((e) => console.error('Salary expense failed', e instanceof Error ? e.message : e))
 
     await sendPayslipEmail({
       employeeName: salary.profile?.full_name ?? 'Team Member',

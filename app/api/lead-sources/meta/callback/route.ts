@@ -10,9 +10,13 @@ export async function GET(req: NextRequest) {
   const auth = await requireRoles(MANAGERS)
   if ('res' in auth) return auth.res
   const p = req.nextUrl.searchParams
+  // Also used by the Ads hub's "Connect ad account" (/api/ads/connect), which
+  // sets mm_meta_intent=ads so the person lands back on /ads to pick accounts.
+  const ads = req.cookies.get('mm_meta_intent')?.value === 'ads'
   const back = (q: string) => {
-    const res = NextResponse.redirect(`${appUrl()}/crm?leadSources=${q}`)
+    const res = NextResponse.redirect(ads ? `${appUrl()}/ads?adsConnect=${q.replace(/^meta-/, '')}` : `${appUrl()}/crm?leadSources=${q}`)
     res.cookies.delete('mm_meta_state')
+    res.cookies.delete('mm_meta_intent')
     return res
   }
   if (p.get('error')) return back('meta-cancelled')

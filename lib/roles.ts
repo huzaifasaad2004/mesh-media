@@ -25,6 +25,8 @@ export function navVisible(role: string | null | undefined, href: string, permis
   if (href === '/crm') return has('leads.read') || has('leads.write')
   if (href === '/media') return has('media.read') || has('media.write')
   if (href === '/knowledge') return has('kb.read') || has('kb.write')
+  // Mesh's own ad accounts: managers, or anyone with finance access (it's spend).
+  if (href === '/ads') return role === 'manager' || has('finance.read')
   if (href === '/creative-lab') return has('creative.read') || has('creative.write')
   return isStaff(role)
 }

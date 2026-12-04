@@ -64,8 +64,9 @@ export async function GET(req: NextRequest) {
   let legacyInvoiceQuery = db.from('invoices')
     .select('id, total, tax_amount, paid_date, client_id, client:clients(company_name), payments:invoice_payments(id)')
     .eq('status', 'paid')
-  let expenseQuery = db.from('expenses').select('amount, date')
-  let salaryPaymentQuery = db.from('salary_payments').select('amount, payment_date, salary:salaries(currency)')
+  // source/source_key: automatic salary expenses are already counted as payroll below.
+  let expenseQuery = db.from('expenses').select('amount, date, source, source_key')
+  let salaryPaymentQuery = db.from('salary_payments').select('salary_id, period, amount, payment_date, salary:salaries(currency)')
 
   if (start) {
     paymentQuery = paymentQuery.gte('payment_date', start)
@@ -91,7 +92,7 @@ export async function GET(req: NextRequest) {
     .eq('status', 'paid')
     .gte('paid_date', trendStart)
 
-  const [paymentsResult, legacyResult, expensesResult, outstandingResult, salariesResult, salaryPaymentsResult, trendPaymentsResult, trendLegacyResult] = await Promise.all([
+  const [paymentsResult, legacyResult, expensesFirst, outstandingResult, salariesResult, salaryPaymentsResult, trendPaymentsResult, trendLegacyResult] = await Promise.all([
     paymentQuery,
     legacyInvoiceQuery,
     expenseQuery,
@@ -101,6 +102,15 @@ export async function GET(req: NextRequest) {
     trendPaymentsQuery,
     trendLegacyQuery,
   ])
+
+  // Before the ads/finance migration there's no `source` column — retry without it.
+  let expensesResult: { data: any[] | null; error: { message: string } | null } = expensesFirst
+  if (expensesFirst.error?.code === '42703') {
+    let fallback = db.from('expenses').select('amount, date')
+    if (start) fallback = fallback.gte('date', start)
+    if (end) fallback = fallback.lte('date', end)
+    expensesResult = await fallback
+  }
 
   const firstError = [paymentsResult, legacyResult, expensesResult, outstandingResult, salariesResult, salaryPaymentsResult, trendPaymentsResult, trendLegacyResult]
     .find(result => result.error)?.error
@@ -116,13 +126,24 @@ export async function GET(req: NextRequest) {
   ] as Receipt[]
 
   const revenue = receipts.reduce((sum, receipt) => sum + receipt.amount, 0)
-  const totalExpenses = (expensesResult.data ?? []).reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0)
+  // Salary expenses (auto-recorded when pay is recorded, converted to AED) are
+  // payroll, not "expenses" here — otherwise pay would be subtracted twice.
+  const salaryExpenses = (expensesResult.data ?? []).filter((expense: any) => expense.source === 'salary')
+  const totalExpenses = (expensesResult.data ?? []).filter((expense: any) => expense.source !== 'salary')
+    .reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0)
   const outstanding = (outstandingResult.data ?? []).reduce((sum, invoice) =>
     sum + Math.max(0, Number(invoice.total ?? 0) - Number(invoice.amount_paid ?? 0)), 0)
 
   const monthlyPayrollByCurrency = sumByCurrency(salariesResult.data ?? [], salary => salary.currency ?? 'AED')
   const payrollPaidByCurrency = sumByCurrency(salaryPaymentsResult.data ?? [], payment => one<any>(payment.salary)?.currency ?? 'AED')
-  const payrollPaidAED = payrollPaidByCurrency.AED ?? 0
+  // Payroll in AED: the converted salary expenses (covers PKR etc.), plus any
+  // AED payment from before automatic salary expenses existed.
+  const booked = new Set(salaryExpenses.map((expense: any) => expense.source_key))
+  const payrollPaidAED = salaryExpenses.reduce((sum, expense) => sum + Number(expense.amount ?? 0), 0)
+    + (salaryPaymentsResult.data ?? [])
+      .filter((payment: any) => (one<any>(payment.salary)?.currency ?? 'AED') === 'AED'
+        && !booked.has(`salary:${payment.salary_id}:${payment.period ?? String(payment.payment_date).slice(0, 7)}`))
+      .reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0)
   const netProfit = revenue - totalExpenses - payrollPaidAED
 
   const byClient = new Map<string, { name: string; total: number }>()
@@ -150,6 +171,7 @@ export async function GET(req: NextRequest) {
     outstanding,
     monthlyPayrollByCurrency,
     payrollPaidByCurrency,
+    payrollPaidAED,
     netProfit,
     topClients,
     trend,

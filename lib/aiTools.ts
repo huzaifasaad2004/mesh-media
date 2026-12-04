@@ -230,10 +230,17 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
       const period: ReportPeriod = ALL_PERIODS.includes(args.period) ? args.period : 'this_month'
       const { start, end } = resolvePeriod(period)
 
-      let expenseQuery = db.from('expenses').select('amount')
-      let payrollQuery = db.from('salary_payments').select('amount, salary:salaries(currency)')
-      if (start) expenseQuery = expenseQuery.gte('date', start)
-      if (end) expenseQuery = expenseQuery.lte('date', end)
+      // source/source_key: automatic salary expenses are payroll — never count pay twice.
+      const expensesBetween = (cols: string) => {
+        let q = db.from('expenses').select(cols)
+        if (start) q = q.gte('date', start)
+        if (end) q = q.lte('date', end)
+        return q
+      }
+      const expenseQuery = expensesBetween('amount, source, source_key')
+        // Before the ads/finance migration there's no `source` column.
+        .then((r: any) => (r.error?.code === '42703' ? expensesBetween('amount') : r))
+      let payrollQuery = db.from('salary_payments').select('salary_id, period, payment_date, amount, salary:salaries(currency)')
       if (start) payrollQuery = payrollQuery.gte('payment_date', start)
       if (end) payrollQuery = payrollQuery.lte('payment_date', end)
 
@@ -246,7 +253,15 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
       ])
       const paid = receipts.reduce((sum, receipt) => sum + receipt.amount, 0)
       const outstanding = (allInvoices ?? []).filter(i => ['sent', 'overdue', 'partially_paid'].includes(i.status)).reduce((s, i: any) => s + (Number(i.total ?? 0) - Number(i.amount_paid ?? 0)), 0)
-      const totalExp = (expenses ?? []).reduce((s, e) => s + Number(e.amount), 0)
+      const salaryExpenses = (expenses ?? []).filter((e: any) => e.source === 'salary')
+      const booked = new Set(salaryExpenses.map((e: any) => e.source_key))
+      const totalExp = (expenses ?? []).filter((e: any) => e.source !== 'salary').reduce((s: number, e: any) => s + Number(e.amount), 0)
+      // AED payroll = converted salary expenses (PKR etc.) + AED pay not yet booked as an expense.
+      const payrollAED = salaryExpenses.reduce((s: number, e: any) => s + Number(e.amount), 0)
+        + (payrollPayments ?? []).filter((p: any) => {
+          const salary = Array.isArray(p.salary) ? p.salary[0] : p.salary
+          return (salary?.currency ?? 'AED') === 'AED' && !booked.has(`salary:${p.salary_id}:${p.period ?? String(p.payment_date).slice(0, 7)}`)
+        }).reduce((s: number, p: any) => s + Number(p.amount ?? 0), 0)
       const payrollByCurrency = (payrollPayments ?? []).reduce<Record<string, number>>((totals, payment: any) => {
         const salary = Array.isArray(payment.salary) ? payment.salary[0] : payment.salary
         const currency = salary?.currency ?? 'AED'
@@ -259,7 +274,8 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
         outstanding_all_time: outstanding,
         expenses_in_period: totalExp,
         payroll_paid_in_period: payrollByCurrency,
-        net_cash_result_aed: paid - totalExp - (payrollByCurrency.AED ?? 0),
+        payroll_paid_aed_equivalent: payrollAED,
+        net_cash_result_aed: paid - totalExp - payrollAED,
         active_clients: (clients ?? []).filter(c => c.status === 'active').length,
         overdue_invoices: (allInvoices ?? []).filter(i => i.status === 'overdue').length,
         currency: 'AED',
