@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto'
 import { graph } from '@/lib/leadCapture'
 import { money, monthLabel, rateToAED, round2 } from '@/lib/fx'
+import { recentFatigue } from '@/lib/adFatigue'
 
 /**
  * Ads hub — Mesh Media's OWN Meta (Facebook / Instagram) ad accounts.
@@ -357,39 +358,76 @@ export async function buildAdsOverview(db: SupabaseClient, opts: { from: string;
   // CRM leads that came from Facebook / Instagram in the period.
   const fromTs = `${from}T00:00:00+04:00`
   const toTs = `${to}T23:59:59.999+04:00`
-  const leads = await fetchAll<any>((a, b) => db.from('leads')
-    .select('id, company_name, contact_name, source, status, created_at, ad_details')
+  // `quality` arrives with the sales-speed migration; read it when it's there.
+  const leadSelect = 'id, company_name, contact_name, source, status, created_at, ad_details'
+  const leadsQuery = (cols: string) => fetchAll<any>((a, b) => db.from('leads')
+    .select(cols)
     .in('source', ['facebook', 'instagram']).gte('created_at', fromTs).lte('created_at', toTs)
     .order('created_at', { ascending: false }).range(a, b))
-  const leadsByAd = new Map<string, number>()
-  const leadsByCampaignName = new Map<string, number>()
+  const leads = await leadsQuery(`${leadSelect}, quality`).catch(() => leadsQuery(leadSelect))
+
+  // Lead quality (Good / Bad / Spam tags from the CRM) per ad and campaign.
+  type Q = { n: number; good: number; bad: number; spam: number }
+  const q0 = (): Q => ({ n: 0, good: 0, bad: 0, spam: 0 })
+  const tally = (m: Map<string, Q>, k: string, quality: string | null | undefined) => {
+    if (!m.has(k)) m.set(k, q0())
+    const t = m.get(k)!
+    t.n++
+    if (quality === 'good' || quality === 'bad' || quality === 'spam') t[quality]++
+  }
+  const leadsByAd = new Map<string, Q>()
+  const leadsByCampaignName = new Map<string, Q>()
   for (const l of leads) {
     const adId = l.ad_details?.ad_id ? String(l.ad_details.ad_id) : null
-    if (adId) leadsByAd.set(adId, (leadsByAd.get(adId) ?? 0) + 1)
-    else if (l.ad_details?.campaign_name) leadsByCampaignName.set(l.ad_details.campaign_name, (leadsByCampaignName.get(l.ad_details.campaign_name) ?? 0) + 1)
+    if (adId) tally(leadsByAd, adId, l.quality)
+    else if (l.ad_details?.campaign_name) tally(leadsByCampaignName, l.ad_details.campaign_name, l.quality)
   }
+  const qualityOf = (t: Q, spend: number) => {
+    const rated = t.good + t.bad + t.spam
+    return {
+      quality: { good: t.good, bad: t.bad, spam: t.spam, rated },
+      good_rate: rated ? Math.round((t.good / rated) * 1000) / 10 : null,
+      cost_per_good: t.good ? round2(spend / t.good) : null,
+    }
+  }
+  const fatigue = await recentFatigue(db, ids)
+  const fatigueByAd = new Map(fatigue.filter((f) => f.level === 'ad').map((f) => [f.object_id, f]))
 
   const campaigns = Array.from(byCampaign.values()).map((c) => {
+    const campaignQ = q0()
     const ads = Array.from(c.ads.values()).map((a) => {
-      const crm = leadsByAd.get(a.id) ?? 0
+      const t = leadsByAd.get(a.id) ?? q0()
+      campaignQ.n += t.n; campaignQ.good += t.good; campaignQ.bad += t.bad; campaignQ.spam += t.spam
+      const crm = t.n
       const f = finish(a.m)
-      return { id: a.id, name: a.name, ...f, crm_leads: crm, crm_cpl: crm ? round2(f.spend / crm) : null, creative: creatives.get(a.id) ?? null }
+      return {
+        id: a.id, name: a.name, ...f, crm_leads: crm, crm_cpl: crm ? round2(f.spend / crm) : null, ...qualityOf(t, f.spend),
+        creative: creatives.get(a.id) ?? null, fatigue: fatigueByAd.get(a.id) ?? null,
+      }
     }).sort((x, y) => y.spend - x.spend)
-    const crm = ads.reduce((s, a) => s + a.crm_leads, 0) + (leadsByCampaignName.get(c.name) ?? 0)
+    const byName = leadsByCampaignName.get(c.name)
+    if (byName) { campaignQ.n += byName.n; campaignQ.good += byName.good; campaignQ.bad += byName.bad; campaignQ.spam += byName.spam }
+    const crm = campaignQ.n
     const f = finish(c.m)
-    return { id: c.id, name: c.name, ...f, crm_leads: crm, crm_cpl: crm ? round2(f.spend / crm) : null, ads }
+    return { id: c.id, name: c.name, ...f, crm_leads: crm, crm_cpl: crm ? round2(f.spend / crm) : null, ...qualityOf(campaignQ, f.spend), ads }
   }).sort((x, y) => y.spend - x.spend)
 
   const total = finish(totals)
   const previous = finish(prev)
   const change = (a: number | null, b: number | null) => (a === null || b === null || !b ? null : Math.round(((a - b) / b) * 1000) / 10)
   const crmTotal = leads.length
+  const allQ = q0()
+  for (const l of leads) {
+    allQ.n++
+    if (l.quality === 'good' || l.quality === 'bad' || l.quality === 'spam') allQ[l.quality as 'good' | 'bad' | 'spam']++
+  }
   return {
     range: { from, to, days: length, previous: { from: prevFrom, to: prevTo } },
     currency: 'AED',
     fx: fxUsed,
     accounts,
-    totals: { ...total, crm_leads: crmTotal, crm_cpl: crmTotal ? round2(total.spend / crmTotal) : null },
+    totals: { ...total, crm_leads: crmTotal, crm_cpl: crmTotal ? round2(total.spend / crmTotal) : null, ...qualityOf(allQ, total.spend) },
+    fatigue,
     previous,
     changes: {
       spend: change(total.spend, previous.spend), leads: change(total.leads, previous.leads),
@@ -402,15 +440,18 @@ export async function buildAdsOverview(db: SupabaseClient, opts: { from: string;
       total: crmTotal,
       from_ads: leads.filter((l) => l.ad_details?.ad_id || l.ad_details?.campaign_name).length,
       won: leads.filter((l) => l.status === 'won').length,
-      by_campaign: Object.entries(leads.reduce<Record<string, number>>((acc, l) => {
+      by_campaign: Object.entries(leads.reduce<Record<string, { count: number; good: number; bad: number; spam: number }>>((acc, l) => {
         const k = l.ad_details?.campaign_name || (l.ad_details?.organic ? 'Organic (no ad)' : 'Unknown campaign')
-        acc[k] = (acc[k] ?? 0) + 1
+        acc[k] = acc[k] ?? { count: 0, good: 0, bad: 0, spam: 0 }
+        acc[k].count++
+        if (l.quality === 'good' || l.quality === 'bad' || l.quality === 'spam') acc[k][l.quality as 'good' | 'bad' | 'spam']++
         return acc
-      }, {})).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+      }, {})).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.count - a.count),
       recent: opts.includeLeadNames
         ? leads.slice(0, 25).map((l) => ({
           id: l.id, name: l.contact_name || l.company_name, company: l.company_name, source: l.source, status: l.status,
           created_at: l.created_at, campaign_name: l.ad_details?.campaign_name ?? null, ad_name: l.ad_details?.ad_name ?? null, ad_id: l.ad_details?.ad_id ?? null,
+          quality: l.quality ?? null,
         }))
         : [],
     },

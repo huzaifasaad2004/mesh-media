@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { MANAGERS, requireRoles, serviceRole } from '@/lib/apiAuth'
 import { syncAdAccount, DAILY_DAYS, type AdAccountRow } from '@/lib/adsHub'
+import { detectAdFatigue } from '@/lib/adFatigue'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -24,5 +25,6 @@ export async function POST(req: NextRequest) {
       .then((r) => ({ account: a.name, ...r }))
       .catch((e) => ({ account: a.name, error: e instanceof Error ? e.message : 'Sync failed' })))
   }
-  return NextResponse.json({ results })
+  const fatigue = await detectAdFatigue(db).catch(() => null)
+  return NextResponse.json({ results, fatigue })
 }

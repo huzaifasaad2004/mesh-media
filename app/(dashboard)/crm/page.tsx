@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, Trash2, LayoutGrid, List, Search, Trophy, XCircle, ArrowRight, Phone, Users2, Mail, MessageCircle, StickyNote, CalendarClock, Zap, Megaphone } from 'lucide-react'
+import { Plus, Trash2, LayoutGrid, List, Search, Trophy, XCircle, ArrowRight, Phone, Users2, Mail, MessageCircle, StickyNote, CalendarClock, Zap, Megaphone, FileText, Gauge } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import Pagination from '@/components/ui/Pagination'
 import EmptyState from '@/components/ui/EmptyState'
@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast'
 import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { LEAD_SOURCES } from '@/lib/leads'
 import LeadSources from '@/components/crm/LeadSources'
+import { ContactButtons, ProposalModal, QualityBadge, QualityPicker, SpeedAndQualityPanel, SpeedTimer } from '@/components/crm/SalesSpeed'
 
 const PAGE_SIZE = 10
 const today = () => new Date().toISOString().split('T')[0]
@@ -35,13 +36,19 @@ export default function CrmPage() {
   const [page, setPage] = useState(1)
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<any | null>(null)
+  const [me, setMe] = useState<{ id: string; full_name: string | null; role: string; permissions: string[] } | null>(null)
+  const [showInsights, setShowInsights] = useState(true)
+  const [leadParam, setLeadParam] = useState<string | null>(null)
   const toast = useToast()
   // Back from Facebook's login (/crm?leadSources=meta-pick) → open Lead sources.
   const [sourcesParam, setSourcesParam] = useState<string | null>(null)
   const [showSources, setShowSources] = useState(false)
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('leadSources')
+    const params = new URLSearchParams(window.location.search)
+    const q = params.get('leadSources')
     if (q) { setSourcesParam(q); setShowSources(true) }
+    // From a new-lead alert (/crm?lead=<id>) → open that lead.
+    setLeadParam(params.get('lead'))
   }, [])
   useEffect(() => {
     if (sourcesParam === 'meta-failed') toast.error('Facebook connection failed — please try again.')
@@ -67,7 +74,32 @@ export default function CrmPage() {
     fetchLeads()
     fetch('/api/pipeline-stages').then(r => r.json()).then(d => setStages(Array.isArray(d) ? d : [])).catch(() => {})
     fetch('/api/profiles').then(r => r.json()).then(d => setProfiles(Array.isArray(d) ? d : [])).catch(() => {})
+    fetch('/api/profiles/me').then(r => r.ok ? r.json() : null).then(setMe).catch(() => {})
   }, [fetchLeads])
+
+  // Open the lead named in ?lead= once the list is in.
+  useEffect(() => {
+    if (!leadParam || loading) return
+    const hit = leads.find(l => l.id === leadParam)
+    if (hit) { setEditing(hit); setShowModal(true) }
+    setLeadParam(null)
+    window.history.replaceState(null, '', '/crm')
+  }, [leadParam, loading, leads])
+
+  // Keep the list fresh while new ad leads may be arriving (timers, contact
+  // state) — but never mid-drag or while a lead is open for editing.
+  const busyRef = useRef(false)
+  busyRef.current = !!dragId || showModal
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'visible' && !busyRef.current) fetchLeads() }, 60000)
+    return () => clearInterval(t)
+  }, [fetchLeads])
+
+  const updateLeadInList = useCallback((lead: any) => {
+    setLeads(p => p.map(l => l.id === lead.id ? { ...l, ...lead } : l))
+    setEditing((e: any) => e && e.id === lead.id ? { ...e, ...lead } : e)
+  }, [])
+  const canProposal = !!me && (['owner', 'admin'].includes(me.role) || me.permissions?.includes('finance.write'))
 
   const patchLead = async (id: string, body: Record<string, unknown>, errMsg: string) => {
     const res = await fetch(`/api/leads/${id}`, {
@@ -141,6 +173,8 @@ export default function CrmPage() {
       </div>
       {lead.contact_name && <p className="text-xs text-taupe-500 mt-0.5">{lead.contact_name}</p>}
       <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+        <SpeedTimer lead={lead} compact />
+        <QualityBadge quality={lead.quality} reason={lead.quality_reason} />
         <span className="badge bg-paper-200 text-umber-700">{sourceLabel(lead.source)}</span>
         {lead.estimated_value != null && (
           <span className="text-xs font-semibold text-umber-800 tabular-nums">{formatCurrency(Number(lead.estimated_value), lead.currency)}</span>
@@ -170,7 +204,7 @@ export default function CrmPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header flex-wrap gap-3">
         <div>
           <h1>CRM</h1>
           <p className="text-taupe-600 text-sm mt-0.5">
@@ -178,7 +212,7 @@ export default function CrmPage() {
             {followUpsDue > 0 && <span style={{ color: 'var(--danger)' }} className="font-semibold"> · {followUpsDue} follow-up{followUpsDue > 1 ? 's' : ''} due</span>}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-paper-100 rounded-lg p-0.5">
             <button onClick={() => setView('board')}
               className={`px-2.5 py-1.5 rounded-md transition-colors ${view === 'board' ? 'bg-white shadow-sm text-ink' : 'text-taupe-500'}`}
@@ -191,6 +225,9 @@ export default function CrmPage() {
               <List className="w-4 h-4" />
             </button>
           </div>
+          <button className={`btn-secondary ${showInsights ? '!bg-paper-100' : ''}`} onClick={() => setShowInsights(v => !v)} title="Speed to lead & lead quality" aria-pressed={showInsights}>
+            <Gauge className="w-4 h-4" /> <span className="hidden sm:inline">Speed & quality</span>
+          </button>
           <button className="btn-secondary" onClick={() => setShowSources(true)} title="Facebook, Instagram & Google Ads lead forms">
             <Zap className="w-4 h-4" /> Lead sources
           </button>
@@ -205,6 +242,8 @@ export default function CrmPage() {
           Couldn&apos;t load leads: {error}
         </div>
       )}
+
+      {showInsights && !loading && leads.some(l => !l.created_by) && <SpeedAndQualityPanel leads={leads} />}
 
       <div className="card px-4 py-3 mb-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="flex items-center gap-2 flex-1">
@@ -282,7 +321,9 @@ export default function CrmPage() {
               <tbody className="divide-y divide-paper-200">
                 {listVisible.length > 0 ? listVisible.map((lead) => (
                   <tr key={lead.id} className="hover:bg-paper-50 transition-colors cursor-pointer" onClick={() => openEdit(lead)}>
-                    <td className="px-5 py-3 font-medium text-ink">{lead.company_name}</td>
+                    <td className="px-5 py-3 font-medium text-ink">
+                      <span className="flex flex-wrap items-center gap-2">{lead.company_name} <SpeedTimer lead={lead} compact /></span>
+                    </td>
                     <td className="px-5 py-3 text-taupe-600">{lead.contact_name ?? '—'}</td>
                     <td className="px-5 py-3 text-taupe-600">{lead.stage?.name ?? '—'}</td>
                     <td className="px-5 py-3 text-taupe-600">{sourceLabel(lead.source)}</td>
@@ -295,7 +336,7 @@ export default function CrmPage() {
                         {formatDate(lead.next_follow_up)}
                       </span>
                     </td>
-                    <td className="px-5 py-3">{statusBadge(lead.status)}</td>
+                    <td className="px-5 py-3"><span className="flex items-center gap-1.5">{statusBadge(lead.status)} <QualityBadge quality={lead.quality} reason={lead.quality_reason} /></span></td>
                   </tr>
                 )) : (
                   <EmptyState
@@ -335,6 +376,9 @@ export default function CrmPage() {
           onClose={() => { setShowModal(false); setEditing(null) }}
           patchLead={patchLead}
           deleteLead={deleteLead}
+          onLeadUpdated={updateLeadInList}
+          myName={me?.full_name ?? null}
+          canProposal={canProposal}
         />
       </Modal>
     </div>
@@ -342,10 +386,11 @@ export default function CrmPage() {
 }
 
 /* ── Lead form + activity timeline + won/lost/convert actions ── */
-function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patchLead, deleteLead }: any) {
+function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patchLead, deleteLead, onLeadUpdated, myName, canProposal }: any) {
   const toast = useToast()
   const router = useRouter()
   const [saving, setSaving] = useState(false)
+  const [proposalOpen, setProposalOpen] = useState(false)
   const [form, setForm] = useState({
     company_name: lead?.company_name ?? '',
     contact_name: lead?.contact_name ?? '',
@@ -434,6 +479,19 @@ function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patch
         </div>
       )}
 
+      {lead && (lead.phone || lead.email) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <ContactButtons lead={lead} myName={myName} onLogged={(r: any) => {
+            if (r.activity && !r.duplicate) setActivities(a => [r.activity, ...a])
+            if (r.first_contacted_at && !lead.first_contacted_at) onLeadUpdated?.({ id: lead.id, first_contacted_at: r.first_contacted_at })
+          }} />
+          <SpeedTimer lead={lead} />
+        </div>
+      )}
+      {lead && !(lead.phone || lead.email) && <SpeedTimer lead={lead} />}
+
+      {lead && <QualityPicker lead={lead} onSaved={(l: any) => { onLeadUpdated?.(l); fetch(`/api/leads/${lead.id}/activities`).then(r => r.json()).then(d => Array.isArray(d) && setActivities(d)).catch(() => {}) }} />}
+
       {lead?.ad_details && <AdDetails d={lead.ad_details} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -507,6 +565,13 @@ function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patch
               style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}>
               <XCircle className="w-4 h-4" /> Mark Lost
             </button>
+            {canProposal && (
+              <button onClick={() => setProposalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-umber-800 border border-sand-300 bg-white hover:bg-paper-100"
+                title="Turn this lead into a draft quotation from the price list">
+                <FileText className="w-4 h-4" /> Create proposal
+              </button>
+            )}
           </>
         )}
         {lead?.converted_client_id && (
@@ -521,6 +586,8 @@ function LeadEditor({ lead, stages, profiles, onSaved, onChanged, onClose, patch
           </button>
         )}
       </div>
+
+      {lead && canProposal && <ProposalModal lead={lead} open={proposalOpen} onClose={() => setProposalOpen(false)} onCreated={onChanged} />}
 
       {lead && (
         <div className="border-t border-sand-300 pt-4">

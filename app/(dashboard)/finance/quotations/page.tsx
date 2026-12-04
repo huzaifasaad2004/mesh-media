@@ -31,6 +31,16 @@ export default function QuotationsPage() {
 
   useEffect(() => { fetchData() }, [fetchData])
 
+  // /finance/quotations?edit=<id> (e.g. a proposal just made from a CRM lead) → open the editor.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('edit')
+    if (!id) return
+    window.history.replaceState(null, '', '/finance/quotations')
+    fetch(`/api/quotations/${id}`).then(r => r.ok ? r.json() : null).then(full => {
+      if (full?.id) { setEditing(full); setShowModal(true) }
+    }).catch(() => {})
+  }, [])
+
   const updateStatus = async (id: string, status: string) => {
     setStatusDropdown(null)
     const res = await fetch(`/api/quotations/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })

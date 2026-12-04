@@ -5,6 +5,9 @@ self.addEventListener('push', (event) => {
     icon: '/icon-192.png',
     badge: '/favicon-32.png',
     tag: data.tag || 'mesh-chat',
+    // New ad leads stay on screen until someone acts on them.
+    requireInteraction: !!data.urgent,
+    renotify: !!data.urgent,
     data: { href: data.href || '/chat' },
   }))
 })
