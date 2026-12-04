@@ -10,6 +10,13 @@ import { renderImpactReportPdf } from '@/lib/pdf/ImpactReportPdf'
 
 export const runtime = 'nodejs'
 
+/** PAUSED (Dec 2026, Huzaifa): the automatic monthly Impact Report — PDF +
+ *  email to every active client on the 1st — is switched off until the
+ *  numbers are reliable. While paused the scheduled run does nothing, and a
+ *  manual "Generate" from Clients still builds the PDFs but emails nobody.
+ *  Set to false to switch it back on. */
+const CLIENT_REPORTS_PAUSED = true
+
 // Generates last month's Impact Report PDF for every active client that
 // doesn't already have one for that period. Safe to call repeatedly — the
 // unique (client_id, period) index on client_reports means it can never
@@ -17,6 +24,7 @@ export const runtime = 'nodejs'
 async function run(req: NextRequest) {
   const auth = await requireCronOrFinanceWrite(req)
   if ('res' in auth) return auth.res
+  if (CLIENT_REPORTS_PAUSED && !auth.user) return NextResponse.json({ success: true, paused: true })
 
   const db = serviceRole()
   // The report always covers the month that just ended, not the one that
@@ -67,7 +75,7 @@ async function run(req: NextRequest) {
     }).select().single()
     if (error || !report) { skipped.push(`${client.company_name} (error)`); continue }
 
-    if (resend && client.email) {
+    if (resend && client.email && !CLIENT_REPORTS_PAUSED) {
       const { error: sendError } = await resend.emails.send({
         from: `MeshMedia <${process.env.RESEND_FROM_EMAIL ?? 'hello@m3m.ae'}>`,
         to: client.email,

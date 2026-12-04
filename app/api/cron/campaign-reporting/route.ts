@@ -7,6 +7,11 @@ import { generateCampaignReport } from '@/lib/campaignReportService'
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
+/** PAUSED (Dec 2026): scheduled campaign reports are no longer generated or
+ *  emailed to clients automatically. Ad data still syncs every night, and
+ *  reports can still be made and sent by hand. Set to false to resume. */
+const SCHEDULED_REPORTS_PAUSED = true
+
 export async function GET(req: NextRequest) {
   const auth = await requireCronOrManager(req)
   if ('res' in auth) return auth.res
@@ -18,6 +23,7 @@ export async function GET(req: NextRequest) {
     catch (error) { const message = error instanceof Error ? error.message : 'Sync failed'; await db.from('campaign_connections').update({ status: 'error', last_error: message }).eq('id', connection.id); synced.push({ id: connection.id, error: message }) }
   }
   const {data:schedules}=await db.from('campaign_report_schedules').select('*').eq('enabled',true).lte('next_run_at',new Date().toISOString())
+  if (SCHEDULED_REPORTS_PAUSED) return NextResponse.json({ success: true, synced, generated: [], scheduledReportsPaused: true })
   const generated:any[]=[]
   for (const schedule of schedules ?? []) {
     try {
