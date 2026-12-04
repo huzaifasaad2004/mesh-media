@@ -32,6 +32,9 @@ export async function POST(_: Request, { params }: { params: { id: string } }) {
     body: String(preview).slice(0, 240),
     href: `/chat?channel=${message.channel_id}`,
     category: 'chat',
+    // The two pushes below already reach everyone (with nicer titles) —
+    // letting notifyUsers push too sent every chat message twice.
+    push: false,
   }), sendBrowserPush(mentionIds, {
     ...pushBase,
     title: `${sender?.full_name || sender?.email || 'A teammate'} mentioned you`,

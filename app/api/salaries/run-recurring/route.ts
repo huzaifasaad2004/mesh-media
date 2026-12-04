@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requirePayrollWrite, serviceRole } from '@/lib/apiAuth'
 import { sendPayslipEmail } from '@/lib/payslip'
 import { logActivity } from '@/lib/activityLog'
+import { notifyUsers } from '@/lib/notify'
 
 // Generates this month's payment for every active MONTHLY salary that
 // doesn't already have one for the current period. Safe to call repeatedly —
@@ -51,12 +52,13 @@ export async function POST(_req: NextRequest) {
       payPeriodLabel: salary.pay_period,
       paymentId: payment.id,
     })
-    await db.from('notifications').insert({
-      user_id: salary.profile_id,
+    await notifyUsers(db, {
+      userIds: [salary.profile_id],
       title: 'Payslip ready',
       body: `Your salary for ${period} has been processed.`,
       href: `/payslip/${payment.id}`,
-    })
+      category: 'critical_alert', email: false, // the payslip email already went out
+    }).catch(() => {})
     generated.push(salary.profile?.full_name ?? salary.profile_id)
   }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requirePayrollWrite, serviceRole } from '@/lib/apiAuth'
 import { sendPayslipEmail } from '@/lib/payslip'
 import { logActivity } from '@/lib/activityLog'
+import { notifyUsers } from '@/lib/notify'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requirePayrollWrite()
@@ -44,12 +45,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   })
 
   // Notify the employee in-app too, regardless of email outcome
-  await db.from('notifications').insert({
-    user_id: salary.profile_id,
+  await notifyUsers(db, {
+    userIds: [salary.profile_id],
     title: 'Payslip ready',
     body: `Your salary for ${period} has been processed.`,
     href: `/payslip/${payment.id}`,
-  })
+    category: 'critical_alert', email: false, // the payslip email already went out
+  }).catch(() => {})
 
   await logActivity(user, 'pay', 'salary', payment.id, `${salary.profile?.full_name ?? 'Team member'} · ${period}`)
 

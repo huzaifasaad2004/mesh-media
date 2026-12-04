@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireLeadsRead, requireLeadsWrite, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { pickLeadFields, LEAD_SELECT } from '@/lib/leads'
+import { notifyUsers, staffIds } from '@/lib/notify'
 
 export async function GET() {
   const auth = await requireLeadsRead()
@@ -42,5 +43,13 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
   await logActivity(auth.user, 'create', 'lead', lead.id, lead.company_name)
+  // Phone + in-app alert: the assignee, or the owners when nobody is assigned.
+  const recipients = lead.assigned_to ? [lead.assigned_to].filter((id: string) => id !== auth.user.id) : await staffIds(db, ['owner', 'admin'], auth.user.id)
+  await notifyUsers(db, {
+    userIds: recipients,
+    title: lead.assigned_to ? `New lead for you: ${lead.company_name}` : `New lead: ${lead.company_name}`,
+    body: [lead.contact_name, lead.source].filter(Boolean).join(' · ') || null,
+    href: '/crm', category: 'task_assignment', email: false,
+  }).catch(() => {})
   return NextResponse.json(lead)
 }

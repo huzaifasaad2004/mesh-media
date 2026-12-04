@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, serviceRole } from '@/lib/apiAuth'
+import { notifyUsers } from '@/lib/notify'
 
 // Body: { response: 'accepted' | 'declined' }
 // Any invited attendee (staff/contractor/client-portal user) can respond to
@@ -21,6 +22,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     .maybeSingle()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   if (!data) return NextResponse.json({ error: 'You are not an attendee of this meeting' }, { status: 404 })
+
+  // Let whoever set up the meeting know.
+  const db = serviceRole()
+  const [{ data: meeting }, { data: me }] = await Promise.all([
+    db.from('meetings').select('id, title, organizer_id').eq('id', params.id).maybeSingle(),
+    db.from('profiles').select('full_name, email').eq('id', auth.user.id).maybeSingle(),
+  ])
+  if (meeting?.organizer_id && meeting.organizer_id !== auth.user.id) {
+    await notifyUsers(db, {
+      userIds: [meeting.organizer_id],
+      title: `${me?.full_name || me?.email || 'Someone'} ${response === 'accepted' ? 'accepted' : 'declined'}`,
+      body: meeting.title ?? 'Your meeting', href: '/meetings', category: 'meeting', email: false,
+    }).catch(() => {})
+  }
 
   return NextResponse.json(data)
 }

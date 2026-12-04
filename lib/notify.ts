@@ -36,6 +36,10 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   entityType?: 'approval' | 'task'
   entityId?: string
   actions?: NotificationAction[]
+  /** false = in-app + phone only (no email) — for frequent FYI alerts. */
+  email?: boolean
+  /** false = caller sends its own phone push (e.g. chat, with nicer titles). */
+  push?: boolean
 }): Promise<{ id: string; user_id: string }[]> {
   const ids = Array.from(new Set(opts.userIds.filter((id): id is string => !!id)))
   if (ids.length === 0) return []
@@ -51,7 +55,7 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   // With actions, the phone push carries the notification id + a category so
   // its buttons (Approve / Decline / Mark done) can answer it directly.
   const category = opts.actions?.length ? pushCategory(opts.actions) : undefined
-  await sendBrowserPush(ids, {
+  if (opts.push !== false) await sendBrowserPush(ids, {
     title: opts.title, body: opts.body ?? '', href: opts.href ?? '/dashboard', tag: opts.category,
     ...(category && rows.length ? {
       categoryId: category,
@@ -59,7 +63,7 @@ export async function notifyUsers(db: SupabaseClient, opts: {
     } : {}),
   }).catch(() => {})
 
-  if (!process.env.RESEND_API_KEY) return rows
+  if (opts.email === false || !process.env.RESEND_API_KEY) return rows
 
   const [{ data: profiles }, { data: prefs }] = await Promise.all([
     db.from('profiles').select('id, email').in('id', ids),
@@ -88,4 +92,10 @@ export async function notifyUsers(db: SupabaseClient, opts: {
 </body></html>`,
   }).catch(() => {})))
   return rows
+}
+
+/** Ids of people in these roles, minus whoever did the thing. */
+export async function staffIds(db: SupabaseClient, roles: string[] = ['owner', 'admin'], exclude?: string | null) {
+  const { data } = await db.from('profiles').select('id').in('role', roles)
+  return (data ?? []).map((p: any) => p.id as string).filter((id) => id !== exclude)
 }

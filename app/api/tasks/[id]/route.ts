@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, requireTasksManage, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
-import { notifyUsers } from '@/lib/notify'
+import { notifyUsers, staffIds } from '@/lib/notify'
 import { emitAutomationEvent } from '@/lib/automations/engine'
 import { normalizeTaskReferenceUrl } from '@/lib/taskReference'
 
@@ -48,6 +48,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       category: 'task_assignment',
       entityType: 'task', entityId: data.id, actions: ['complete', 'reply'],
     })
+  }
+
+  // Sent for review: whoever created the task (or the owners) needs to look.
+  if (data.status === 'review' && before?.status !== 'review') {
+    const reviewers = data.created_by && data.created_by !== auth.user.id ? [data.created_by] : data.created_by ? [] : await staffIds(db, ['owner', 'admin'], auth.user.id)
+    await notifyUsers(db, {
+      userIds: reviewers, title: 'Task ready for review', body: data.title,
+      href: '/tasks', category: 'task_feedback', entityType: 'task', entityId: data.id, email: false,
+    }).catch(() => {})
   }
 
   // Closing the loop: tell whoever created the task once it's marked done

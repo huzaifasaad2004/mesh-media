@@ -3,6 +3,7 @@ import { requireLeadsWrite, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { pickLeadFields, LEAD_SELECT } from '@/lib/leads'
 import { emitAutomationEvent } from '@/lib/automations/engine'
+import { notifyUsers, staffIds } from '@/lib/notify'
 
 // Body: any subset of lead fields, plus optional { status, lost_reason }
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
@@ -13,7 +14,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const db = serviceRole()
 
   const { data: before, error: findErr } = await db.from('leads')
-    .select('id, company_name, stage_id, status, stage:pipeline_stages(name)')
+    .select('id, company_name, stage_id, status, assigned_to, stage:pipeline_stages(name)')
     .eq('id', params.id).single()
   if (findErr || !before) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
 
@@ -48,6 +49,20 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   await logActivity(auth.user, 'update', 'lead', lead.id, lead.company_name)
+  if (lead.assigned_to && lead.assigned_to !== (before as any).assigned_to && lead.assigned_to !== auth.user.id) {
+    await notifyUsers(db, {
+      userIds: [lead.assigned_to], title: `Lead assigned to you: ${lead.company_name}`,
+      body: lead.stage?.name ? `Stage: ${lead.stage.name}` : null, href: '/crm', category: 'task_assignment', email: false,
+    }).catch(() => {})
+  }
+  if (clean.status === 'won' && before.status !== 'won') {
+    await notifyUsers(db, {
+      userIds: await staffIds(db, ['owner', 'admin', 'manager'], auth.user.id),
+      title: `Deal won: ${lead.company_name}`,
+      body: lead.estimated_value ? `${lead.currency ?? 'AED'} ${Number(lead.estimated_value).toLocaleString('en-US')}` : null,
+      href: '/crm', category: 'critical_alert', email: false,
+    }).catch(() => {})
+  }
   if (clean.status === 'won' && before.status !== 'won') {
     await emitAutomationEvent('lead_won', {
       eventKey: lead.id, actorId: auth.user.id, entityId: lead.id, entityType: 'lead',
