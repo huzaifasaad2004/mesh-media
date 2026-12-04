@@ -16,8 +16,17 @@ const escapeHtml = (value: string) => value
  * Creates the existing in-app notification rows, then — unless the
  * recipient has opted out for this category — also emails them via
  * Resend. `db` must be a service-role client (recipients other than
- * the caller aren't readable under RLS).
+ * the caller aren't readable under RLS). Returns the inserted rows
+ * ({ id, user_id }) — the phone push carries each id so its buttons work.
  */
+/** Which phone-notification buttons fit these actions (see lib/push.ts). */
+function pushCategory(actions: NotificationAction[] = []): 'approval' | 'task' | 'reply' | undefined {
+  if (actions.includes('approve') || actions.includes('reject')) return 'approval'
+  if (actions.includes('complete')) return 'task'
+  if (actions.includes('reply')) return 'reply'
+  return undefined
+}
+
 export async function notifyUsers(db: SupabaseClient, opts: {
   userIds: (string | null | undefined)[]
   title: string
@@ -27,22 +36,30 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   entityType?: 'approval' | 'task'
   entityId?: string
   actions?: NotificationAction[]
-}) {
+}): Promise<{ id: string; user_id: string }[]> {
   const ids = Array.from(new Set(opts.userIds.filter((id): id is string => !!id)))
-  if (ids.length === 0) return
+  if (ids.length === 0) return []
 
-  await db.from('notifications').insert(ids.map(id => ({
+  const { data: inserted } = await db.from('notifications').insert(ids.map(id => ({
     user_id: id, title: opts.title, body: opts.body ?? null, href: opts.href ?? null,
     entity_type: opts.entityType ?? null, entity_id: opts.entityId ?? null,
     available_actions: opts.actions ?? [],
-  })))
+  }))).select('id, user_id')
+  const rows = (inserted ?? []) as { id: string; user_id: string }[]
 
   // Phone (Mesh Media app) and browser push for every in-app notification.
+  // With actions, the phone push carries the notification id + a category so
+  // its buttons (Approve / Decline / Mark done) can answer it directly.
+  const category = opts.actions?.length ? pushCategory(opts.actions) : undefined
   await sendBrowserPush(ids, {
     title: opts.title, body: opts.body ?? '', href: opts.href ?? '/dashboard', tag: opts.category,
+    ...(category && rows.length ? {
+      categoryId: category,
+      notificationIds: Object.fromEntries(rows.map((r) => [r.user_id, r.id])),
+    } : {}),
   }).catch(() => {})
 
-  if (!process.env.RESEND_API_KEY) return
+  if (!process.env.RESEND_API_KEY) return rows
 
   const [{ data: profiles }, { data: prefs }] = await Promise.all([
     db.from('profiles').select('id, email').in('id', ids),
@@ -50,7 +67,7 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   ])
   const optedOut = new Set((prefs ?? []).filter((p: any) => !p.email_enabled).map((p: any) => p.user_id))
   const recipients = (profiles ?? []).filter((p: any) => p.email && !optedOut.has(p.id))
-  if (recipients.length === 0) return
+  if (recipients.length === 0) return rows
 
   const resend = new Resend(process.env.RESEND_API_KEY)
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.m3m.ae'
@@ -70,4 +87,5 @@ export async function notifyUsers(db: SupabaseClient, opts: {
 </div>
 </body></html>`,
   }).catch(() => {})))
+  return rows
 }
