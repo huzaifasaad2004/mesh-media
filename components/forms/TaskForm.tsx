@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { ExternalLink, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { ExternalLink, ImagePlus, Loader2, Lock, ShieldCheck, Trash2, Users, X } from 'lucide-react'
 import {
   MAX_TASK_ATTACHMENT_BYTES,
   MAX_TASK_ATTACHMENT_LABEL,
@@ -9,6 +9,9 @@ import {
   TASK_ATTACHMENT_MIME_TYPES,
   type TaskAttachment,
 } from '@/lib/taskAttachmentTypes'
+import { TASK_VISIBILITIES, TASK_VISIBILITY_HINTS, TASK_VISIBILITY_LABELS, type TaskVisibility } from '@/lib/taskVisibility'
+
+const VISIBILITY_ICONS: Record<TaskVisibility, typeof Lock> = { private: Lock, managers: ShieldCheck, team: Users }
 
 const inputClass = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent'
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1'
@@ -53,9 +56,14 @@ interface TaskFormProps {
   initialData?: Record<string, unknown>
   /** Members may only change the status of a task already assigned to them. */
   statusOnly?: boolean
+  /** Non-managers: the task is their own to-do — no client/project, always assigned to them. */
+  personalOnly?: boolean
+  currentUserId?: string
+  /** Only the task's creator decides who can see it. */
+  canChangeVisibility?: boolean
 }
 
-export default function TaskForm({ onSuccess, clients, profiles, initialData, statusOnly }: TaskFormProps) {
+export default function TaskForm({ onSuccess, clients, profiles, initialData, statusOnly, personalOnly, currentUserId, canChangeVisibility = true }: TaskFormProps) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [projects, setProjects] = useState<{ id: string; name: string; client_id: string | null }[]>([])
@@ -78,7 +86,15 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
     status: (initialData?.status as string) ?? 'todo',
     due_date: (initialData?.due_date as string) ?? '',
     reference_url: (initialData?.reference_url as string) ?? '',
+    visibility: ((initialData?.visibility as string) ?? 'team') as TaskVisibility,
   })
+  // An "Only me" task can only be yours (or unassigned).
+  const assigneeOptions = form.visibility === 'private' ? profiles.filter(p => p.id === currentUserId) : profiles
+  const chooseVisibility = (visibility: TaskVisibility) => setForm(prev => ({
+    ...prev,
+    visibility,
+    assigned_to: visibility === 'private' && prev.assigned_to && prev.assigned_to !== currentUserId ? (currentUserId ?? '') : prev.assigned_to,
+  }))
 
   useEffect(() => {
     fetch('/api/projects').then(r => r.json()).then(d => setProjects(Array.isArray(d) ? d : [])).catch(() => {})
@@ -145,7 +161,7 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
     e.preventDefault()
     setSaving(true)
     setError('')
-    const payload = {
+    const payload: Record<string, unknown> = {
       ...form,
       client_id: form.client_id || null,
       project_id: form.project_id || null,
@@ -153,6 +169,13 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
       due_date: form.due_date || null,
       description: form.description || null,
       reference_url: form.reference_url || null,
+    }
+    if (!canChangeVisibility) delete payload.visibility
+    if (personalOnly) {
+      // Your own to-do: the server keeps it assigned to you with no client/project.
+      delete payload.client_id
+      delete payload.project_id
+      delete payload.assigned_to
     }
     const id = persistedTaskId || undefined
     const url = id ? `/api/tasks/${id}` : '/api/tasks'
@@ -320,6 +343,40 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
         <p className="text-xs text-taupe-500 mt-1.5">JPG, PNG, GIF, or WebP · up to {MAX_TASK_ATTACHMENT_LABEL} each</p>
       </div>
 
+      <fieldset>
+        <legend className={labelClass}>Who can see this task?</legend>
+        {canChangeVisibility ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup">
+            {TASK_VISIBILITIES.map(option => {
+              const Icon = VISIBILITY_ICONS[option]
+              const selected = form.visibility === option
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => chooseVisibility(option)}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${selected ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-gray-200 text-gray-700 hover:border-brand-300'}`}
+                >
+                  <span className="flex items-center gap-1.5 text-sm font-medium"><Icon className="w-3.5 h-3.5" /> {TASK_VISIBILITY_LABELS[option]}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-700 inline-flex items-center gap-1.5">
+            {(() => { const Icon = VISIBILITY_ICONS[form.visibility] ?? Users; return <Icon className="w-3.5 h-3.5" /> })()}
+            {TASK_VISIBILITY_LABELS[form.visibility] ?? TASK_VISIBILITY_LABELS.team}
+            <span className="text-xs text-taupe-500">· set by the person who created it</span>
+          </p>
+        )}
+        <p className="text-xs text-taupe-500 mt-1">{TASK_VISIBILITY_HINTS[form.visibility] ?? TASK_VISIBILITY_HINTS.team}</p>
+      </fieldset>
+
+      {personalOnly ? (
+        <p className="text-xs text-taupe-500">This is your own to-do — it’s assigned to you. Managers attach clients, projects and teammates.</p>
+      ) : (<>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelClass}>Client</label>
@@ -346,12 +403,14 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
           <label className={labelClass}>Assigned To</label>
           <select className={inputClass} value={form.assigned_to} onChange={set('assigned_to')}>
             <option value="">Unassigned</option>
-            {profiles.map((p) => (
+            {assigneeOptions.map((p) => (
               <option key={p.id} value={p.id}>{p.full_name ?? p.email}</option>
             ))}
           </select>
+          {form.visibility === 'private' && <p className="text-xs text-taupe-500 mt-1">“Only me” tasks can only be assigned to you.</p>}
         </div>
       </div>
+      </>)}
 
       <div className="grid grid-cols-2 gap-3">
         <div>

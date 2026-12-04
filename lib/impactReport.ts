@@ -23,7 +23,7 @@ export async function computeClientStats(
 
   const [{ count: tasksCompleted }, { data: timeEntries }, { data: invoices }, { data: projects }] = await Promise.all([
     db.from('tasks').select('id', { count: 'exact', head: true })
-      .eq('client_id', clientId).eq('status', 'done')
+      .eq('client_id', clientId).eq('status', 'done').eq('visibility', 'team') // client-facing: never count personal tasks
       .gte('updated_at', periodStart).lt('updated_at', periodEndStr),
     db.from('time_entries').select('minutes')
       .eq('client_id', clientId)

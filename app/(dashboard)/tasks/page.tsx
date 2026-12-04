@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Plus, Pencil, Trash2, LayoutGrid, List, Search, SlidersHorizontal, X, Images, ExternalLink } from 'lucide-react'
+import { Plus, Pencil, Trash2, LayoutGrid, List, Search, SlidersHorizontal, X, Images, ExternalLink, Lock, ShieldCheck } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import TaskForm from '@/components/forms/TaskForm'
 import TaskComments from '@/components/tasks/TaskComments'
@@ -9,6 +9,7 @@ import Pagination from '@/components/ui/Pagination'
 import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatDate, statusColor, statusLabel, getInitials } from '@/lib/utils'
+import { TASK_VISIBILITY_LABELS } from '@/lib/taskVisibility'
 
 const PAGE_SIZE = 10
 
@@ -47,6 +48,17 @@ const taskSearchText = (t: any) => [
 ].filter(Boolean).join(' \n ').toLowerCase()
 
 /** Wraps each search word in <mark> so matches stand out in titles. */
+/** Lock for "Only me", shield for "Me + managers"; nothing for normal team tasks. */
+function VisibilityIcon({ visibility }: { visibility?: string | null }) {
+  if (visibility === 'private') {
+    return <span title={`${TASK_VISIBILITY_LABELS.private} — nobody else can see this task`} className="inline-flex flex-shrink-0 text-brand-700"><Lock className="w-3.5 h-3.5" aria-label="Private task" /></span>
+  }
+  if (visibility === 'managers') {
+    return <span title={`${TASK_VISIBILITY_LABELS.managers} — hidden from the rest of the team`} className="inline-flex flex-shrink-0 text-taupe-600"><ShieldCheck className="w-3.5 h-3.5" aria-label="Visible to managers only" /></span>
+  }
+  return null
+}
+
 function Highlight({ text, query }: { text: string; query: string }) {
   const words = query.trim().split(/\s+/).filter(Boolean).map(escapeRegExp)
   if (!words.length || !text) return <>{text}</>
@@ -76,6 +88,7 @@ export default function TasksPage() {
   const [page, setPage] = useState(1)
   const [canManage, setCanManage] = useState(false)
   const [meId, setMeId] = useState('')
+  const [myRole, setMyRole] = useState('')
   const toast = useToast()
 
   const fetchTasks = useCallback(async () => {
@@ -103,6 +116,7 @@ export default function TasksPage() {
     fetch('/api/profiles').then(r => r.json()).then(d => setProfiles(Array.isArray(d) ? d : [])).catch(() => {})
     fetch('/api/profiles/me').then(r => r.json()).then(d => {
       setMeId(d.id ?? '')
+      setMyRole(d.role ?? '')
       setCanManage(['owner', 'admin', 'manager'].includes(d.role))
     }).catch(() => {})
   }, [fetchTasks])
@@ -128,6 +142,10 @@ export default function TasksPage() {
 
   const openEdit = (task: any) => { setEditingTask(task); setFormInstance(n => n + 1); setShowModal(true) }
   const openNew = () => { setEditingTask(null); setFormInstance(n => n + 1); setShowModal(true) }
+  // Members can add and fully edit their own to-dos (assigned to themselves).
+  const canAddOwn = canManage || myRole === 'member'
+  const isOwnTask = (task: any) => !!meId && task?.created_by === meId && (!task.assigned_to || task.assigned_to === meId)
+  const canDelete = (task: any) => canManage || (myRole === 'member' && isOwnTask(task))
   const handleClose = () => { setShowModal(false); setEditingTask(null) }
   const handleSuccess = () => { handleClose(); fetchTasks() }
 
@@ -186,10 +204,11 @@ export default function TasksPage() {
       className={`card p-3.5 cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow group ${dragId === task.id ? 'opacity-40' : ''}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className={`text-sm font-medium leading-snug ${task.status === 'done' ? 'line-through text-taupe-500' : 'text-ink'}`}>
+        <p className={`text-sm font-medium leading-snug flex items-start gap-1.5 ${task.status === 'done' ? 'line-through text-taupe-500' : 'text-ink'}`}>
+          <VisibilityIcon visibility={task.visibility} />
           <Highlight text={task.title} query={query} />
         </p>
-        {canManage && (
+        {canDelete(task) && (
           <button onClick={(e) => { e.stopPropagation(); deleteTask(task.id) }}
             className="opacity-0 group-hover:opacity-100 text-taupe-500 hover:text-red-500 transition-opacity flex-shrink-0">
             <Trash2 className="w-3 h-3" />
@@ -253,7 +272,7 @@ export default function TasksPage() {
               <List className="w-4 h-4" />
             </button>
           </div>
-          {canManage && (
+          {canAddOwn && (
             <button className="btn-primary" onClick={openNew}>
               <Plus className="w-4 h-4" /> New Task
             </button>
@@ -395,6 +414,7 @@ export default function TasksPage() {
                 <tr key={task.id} className="hover:bg-paper-50 transition-colors">
                   <td className="px-5 py-3 font-medium text-ink">
                     <div className="flex items-center gap-2">
+                      <VisibilityIcon visibility={task.visibility} />
                       <span><Highlight text={task.title} query={query} /></span>
                       {task.attachments?.length > 0 && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-brand-700 bg-brand-50 rounded-full px-1.5 py-0.5" title={`${task.attachments.length} reference images`}>
@@ -433,7 +453,7 @@ export default function TasksPage() {
                       <button onClick={() => openEdit(task)} className="w-7 h-7 flex items-center justify-center rounded text-taupe-500 hover:text-brand-600 hover:bg-brand-50 transition-colors">
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      {canManage && (
+                      {canDelete(task) && (
                         <button onClick={() => deleteTask(task.id)} className="w-7 h-7 flex items-center justify-center rounded text-taupe-500 hover:text-red-600 hover:bg-red-50 transition-colors">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -445,8 +465,8 @@ export default function TasksPage() {
                 <EmptyState
                   colSpan={8}
                   title={tasks.length === 0 ? 'No tasks yet' : 'No tasks match these filters'}
-                  helper={tasks.length === 0 ? (canManage ? 'Create a task to start tracking work.' : 'No tasks are assigned to you yet.') : 'Clear or adjust a filter to see more tasks.'}
-                  action={tasks.length === 0 && canManage ? <button className="btn-primary btn-sm inline-flex" onClick={openNew}><Plus className="w-3 h-3" /> New Task</button> : undefined}
+                  helper={tasks.length === 0 ? (canManage ? 'Create a task to start tracking work.' : 'No tasks are assigned to you yet — add your own to-do any time.') : 'Clear or adjust a filter to see more tasks.'}
+                  action={tasks.length === 0 && canAddOwn ? <button className="btn-primary btn-sm inline-flex" onClick={openNew}><Plus className="w-3 h-3" /> New Task</button> : undefined}
                 />
               )}
             </tbody>
@@ -467,7 +487,10 @@ export default function TasksPage() {
           clients={clients}
           profiles={profiles}
           initialData={editingTask ?? undefined}
-          statusOnly={!canManage}
+          statusOnly={!canManage && !(myRole === 'member' && (!editingTask || isOwnTask(editingTask)))}
+          personalOnly={!canManage}
+          currentUserId={meId}
+          canChangeVisibility={!editingTask || editingTask.created_by === meId || (!editingTask.created_by && ['owner', 'admin'].includes(myRole))}
         />
         {editingTask?.id && <TaskComments taskId={editingTask.id} />}
       </Modal>

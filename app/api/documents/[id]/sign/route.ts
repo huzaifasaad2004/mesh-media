@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, serviceRole } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
-import { isStaff } from '@/lib/roles'
+import { isAdmin, isStaff } from '@/lib/roles'
+import { hasPermission } from '@/lib/permissions'
 import { notifyUsers } from '@/lib/notify'
 
 // Body: { party: 'agency' | 'client', signer_name, signature_data? }
@@ -19,9 +20,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const { data: document, error: docError } = await db.from('signable_documents').select('id, client_id, status').eq('id', params.id).single()
   if (docError || !document) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
   if (document.status === 'cancelled') return NextResponse.json({ error: 'This document was cancelled' }, { status: 400 })
+  if (document.status === 'signed') return NextResponse.json({ error: 'This document is already fully signed' }, { status: 409 })
 
   if (party === 'agency') {
-    if (!isStaff(role)) return NextResponse.json({ error: 'Only staff can sign on behalf of the agency' }, { status: 403 })
+    const mayActForAgency = isStaff(role) && (isAdmin(role) || await hasPermission(db, user.id, role, 'documents.write'))
+    if (!mayActForAgency) return NextResponse.json({ error: 'Only staff with document access can sign on behalf of the agency' }, { status: 403 })
   } else {
     const { data: link } = await db.from('client_contacts').select('client_id').eq('user_id', user.id).eq('client_id', document.client_id).maybeSingle()
     if (!link) return NextResponse.json({ error: 'Not allowed' }, { status: 403 })

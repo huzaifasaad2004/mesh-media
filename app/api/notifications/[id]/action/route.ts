@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, requireTasksManage, serviceRole } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers, type NotificationAction } from '@/lib/notify'
+import { canSeeTask, taskAuditLabel } from '@/lib/taskVisibility'
 
 const allowed = new Set<NotificationAction>(['approve', 'reject', 'complete', 'reply'])
 
@@ -40,8 +41,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   if (notification.entity_type === 'task') {
-    const { data: task } = await db.from('tasks').select('id, title, assigned_to, created_by, status').eq('id', notification.entity_id).single()
-    if (!task) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    const { data: task } = await db.from('tasks').select('id, title, assigned_to, created_by, status, visibility').eq('id', notification.entity_id).single()
+    if (!task || !canSeeTask(task, auth.user.id, auth.role)) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
     const manages = await requireTasksManage()
     const isManager = !('res' in manages)
     if (!isManager && (auth.role !== 'member' || task.assigned_to !== auth.user.id)) {
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       await db.from('notifications').update({
         read: true, available_actions: [], action_completed_at: new Date().toISOString(), action_completed_by: auth.user.id,
       }).eq('entity_type', 'task').eq('entity_id', task.id)
-      await logActivity(auth.user, 'update', 'task', task.id, `${task.title} · done`)
+      await logActivity(auth.user, 'update', 'task', task.id, `${taskAuditLabel(task)} · done`)
       if (task.created_by && task.created_by !== auth.user.id) await notifyUsers(db, {
         userIds: [task.created_by], title: 'Task marked done', body: task.title, href: '/tasks', category: 'task_feedback',
       })

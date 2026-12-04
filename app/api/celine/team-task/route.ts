@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
     priority: ['low', 'medium', 'high', 'urgent'].includes(priority) ? priority : 'medium',
     due_date: due_date ?? null,
     status: 'todo',
+    visibility: 'team', // Celine only ever creates normal team tasks
   }).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ ok: true, task_id: data.id })

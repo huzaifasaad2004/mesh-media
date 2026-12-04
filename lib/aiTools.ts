@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePeriod, ALL_PERIODS, type ReportPeriod } from '@/lib/reportPeriods'
 import { generateEmbedding, toVectorLiteral } from '@/lib/ai/embeddings'
+import { hasPermission } from '@/lib/permissions'
+import { isAdmin } from '@/lib/roles'
 
 export interface ToolContext {
   /** RLS-scoped client, authenticated as the caller — every read tool uses
@@ -16,7 +18,14 @@ export interface ToolContext {
 
 const canWriteOps = (role: string) => ['owner', 'admin', 'manager', 'member'].includes(role)
 const canWriteClients = (role: string) => ['owner', 'admin', 'manager'].includes(role)
-const canWriteLeads = (role: string) => ['owner', 'admin', 'manager'].includes(role)
+
+/** Same effective-permission check the API routes use (role defaults + per-person overrides),
+ *  so revoking a permission in the matrix also stops Aether from doing it. */
+async function allowed(ctx: ToolContext, permission: string) {
+  if (isAdmin(ctx.role)) return true
+  if (!canWriteOps(ctx.role)) return false
+  return hasPermission(ctx.writeDb, ctx.userId, ctx.role, permission)
+}
 
 const today = () => new Date().toISOString().split('T')[0]
 
@@ -121,6 +130,7 @@ export const toolDeclarations = [
         client_name: { type: 'string' },
         project_name: { type: 'string' },
         assignee_name: { type: 'string' },
+        visibility: { type: 'string', enum: ['private', 'managers', 'team'], description: 'Who can see it: private = only the person asking ("just for me", "personal"), managers = them + managers, team = everyone (default).' },
       },
       required: ['title'],
     },
@@ -358,30 +368,39 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
 
     case 'create_task': {
       if (!canWriteOps(role)) return { error: 'You do not have permission to create tasks.' }
-      let client_id = null, project_id = null, assigned_to = null
+      // Without tasks.manage a person can only add their own to-do (no client/project/other assignee).
+      const manages = await allowed(ctx, 'tasks.manage')
+      const visibility = ['private', 'managers', 'team'].includes(args.visibility) ? args.visibility : 'team'
+      let client_id = null, project_id = null, assigned_to: string | null = manages ? null : ctx.userId
       const notes: string[] = []
-      if (args.client_name) {
+      if (args.client_name && manages) {
         const { data } = await db.from('clients').select('id').ilike('company_name', `%${args.client_name}%`).limit(1).maybeSingle()
         if (data) client_id = data.id; else notes.push(`client "${args.client_name}" not found`)
       }
-      if (args.project_name) {
+      if (args.project_name && manages) {
         const { data } = await db.from('projects').select('id').ilike('name', `%${args.project_name}%`).limit(1).maybeSingle()
         if (data) project_id = data.id; else notes.push(`project "${args.project_name}" not found`)
       }
-      if (args.assignee_name) {
+      if (!manages && (args.client_name || args.project_name || args.assignee_name)) {
+        notes.push('created as your own to-do — only managers can attach clients/projects or assign other people')
+      }
+      if (args.assignee_name && manages) {
         const { data } = await db.from('profiles').select('id').ilike('full_name', `%${args.assignee_name}%`).limit(1).maybeSingle()
         if (data) assigned_to = data.id; else notes.push(`teammate "${args.assignee_name}" not found`)
+      }
+      if (visibility === 'private' && assigned_to && assigned_to !== ctx.userId) {
+        return { error: 'A private ("only me") task can only be assigned to yourself.' }
       }
       const { data: task, error } = await ctx.writeDb.from('tasks').insert({
         title: args.title,
         due_date: args.due_date || null,
         priority: args.priority || 'medium',
         status: 'todo',
-        client_id, project_id, assigned_to,
+        client_id, project_id, assigned_to, visibility,
         created_by: ctx.userId,
       }).select('id, title').single()
       if (error) return { error: error.message }
-      return { created: true, task_id: task.id, title: task.title, notes }
+      return { created: true, task_id: task.id, title: task.title, visibility, notes }
     }
 
     case 'create_client': {
@@ -397,7 +416,7 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
     }
 
     case 'create_expense': {
-      if (!canWriteOps(role)) return { error: 'You do not have permission to log expenses.' }
+      if (!(await allowed(ctx, 'finance.write'))) return { error: 'You do not have permission to log expenses.' }
       let client_id = null
       const notes: string[] = []
       if (args.client_name) {
@@ -438,7 +457,7 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
     }
 
     case 'create_lead': {
-      if (!canWriteLeads(role)) return { error: 'You do not have permission to add leads.' }
+      if (!(await allowed(ctx, 'leads.write'))) return { error: 'You do not have permission to add leads.' }
       let stage_id = null, assigned_to = null
       const notes: string[] = []
       if (args.stage_name) {
@@ -470,7 +489,7 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
     }
 
     case 'log_lead_activity': {
-      if (!canWriteLeads(role)) return { error: 'You do not have permission to log lead activity.' }
+      if (!(await allowed(ctx, 'leads.write'))) return { error: 'You do not have permission to log lead activity.' }
       const { data: lead } = await db.from('leads').select('id, company_name').ilike('company_name', `%${args.lead_name}%`).limit(1).maybeSingle()
       if (!lead) return { error: `No lead matching "${args.lead_name}"` }
       const type = ['note', 'call', 'meeting', 'email', 'whatsapp'].includes(args.type) ? args.type : 'note'

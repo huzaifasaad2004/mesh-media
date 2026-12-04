@@ -21,6 +21,30 @@
 >
 > **Remaining action: #8 — rotate the owner password (the old one still authenticated when tested 2026-07-06) and enable leaked-password protection in Supabase Auth settings.**
 
+> ## Privacy pass — 2026-12-05 (branch `feat/task-privacy`, migration `supabase/migrations/20261205150000_task_privacy_security.sql`)
+>
+> | Finding | Severity | Status |
+> |---|---|---|
+> | Task visibility (`tasks.visibility`: Only me / Me + managers / Everyone) enforced in RLS (tasks, comments, attachments, AI-search rows) and every service-role task route, count and the AI index | feature | ✅ code + migration |
+> | `handle_new_user` trusted the signup's own `role` metadata (self-signup as owner if email signups are on) | critical | ✅ migration (also turn OFF "Allow new users to sign up" in Supabase Auth) |
+> | Users could change their own `profiles.email` → read others' documents / sign as someone else; signing route trusted it | high | ✅ trigger + route uses verified login email |
+> | Staff could read every `document_recipients.sign_token` | high | ✅ column privilege |
+> | Members could add themselves to any project / repoint projects / flip files into a client portal (direct API) | high | ✅ restrictive write policies |
+> | Embeddings readable by client-portal users (internal notes/tasks) and members (all KB + client-less tasks) | high | ✅ restrictive policy |
+> | Any signed-in user (incl. clients/contractors) could comment on any task | high | ✅ staff-only + visibility |
+> | Managers without `finance.read` could still read invoices/quotes/payments/expenses directly | medium | ✅ restrictive policies |
+> | Contractor uploads visible to every staff member | medium | ✅ restrictive policy |
+> | Any member could delete/replace any file | medium | ✅ visibility check first |
+> | Time-entry routes: any login, service-role joins leaked task/client names | medium | ✅ staff + RLS client |
+> | Signed documents could be re-signed/altered; viewers could sign for the agency | medium | ✅ |
+> | Aether write tools ignored the permissions matrix | medium | ✅ |
+> | Request status changes not scoped; approvals open to clients/contractors; `has_permission()` probe | low | ✅ |
+> | **Public storage buckets** (`project-files`, `signable-documents`, `client-reports`, `receipts`) hold private files behind permanent public links | high | 🔴 OPEN — needs code switch to signed URLs before making buckets private |
+> | Invoice/quotation GET + print pages readable by anyone with the id (no token) | medium | 🔴 OPEN — add a `public_token` |
+> | Clients can read drafts / internal fields on their own rows (`clients.notes`, draft invoices, `campaign_reports.internal_notes`, `content_items.manager_comment`) | medium | 🟠 OPEN (phone app list no longer fetches `manager_comment`) |
+> | Members read all campaign data; meeting attendee row rewrite; push-token rebind; app-session login CSRF; `lead-sources` returns `webhook_key` | low–medium | 🟠 OPEN |
+> | Celine (`~/celine/core/src/integrations/m3m/read.ts` `teamTasks`) reads tasks with a server key — add `.eq('visibility','team')` | medium | 🟠 OPEN (other repo) |
+
 This file is written to be handed directly to Claude Code. Each finding has: what's
 wrong, proof, the exploit, and a concrete fix (with code/SQL). Findings marked
 **[CONFIRMED LIVE]** were reproduced against production; **[CODE]** are confirmed by

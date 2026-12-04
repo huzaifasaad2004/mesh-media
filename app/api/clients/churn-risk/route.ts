@@ -14,7 +14,8 @@ export async function GET() {
   const [{ data: clients }, { data: invoices }, { data: tasks }, { data: notes }] = await Promise.all([
     db.from('clients').select('id, status, monthly_retainer').neq('status', 'churned'),
     db.from('invoices').select('client_id, status, due_date, issue_date').gte('issue_date', sixMonthsAgo),
-    db.from('tasks').select('client_id, created_at').not('client_id', 'is', null),
+    // Team-visible tasks only — personal tasks must not leak through numbers.
+    db.from('tasks').select('client_id, created_at').not('client_id', 'is', null).eq('visibility', 'team'),
     db.from('client_notes').select('client_id, created_at'),
   ])
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { notifyUsers } from '@/lib/notify'
+import { isAdmin } from '@/lib/roles'
+import { CLIENT_REQUEST_STATUSES, workingClientIds } from '@/lib/clientRequests'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -15,6 +17,13 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   const { status } = await req.json()
+  if (!CLIENT_REQUEST_STATUSES.includes(status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
+  // Non-admins may only move requests for clients they work with (same scope as the list).
+  if (!isAdmin(me.role)) {
+    const { data: request } = await admin().from('client_requests').select('client_id').eq('id', params.id).maybeSingle()
+    const ids = await workingClientIds(admin(), user.id)
+    if (!request?.client_id || !ids.has(request.client_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
   const { data, error } = await admin().from('client_requests').update({ status }).eq('id', params.id).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   // Tell the client who asked that their request moved.

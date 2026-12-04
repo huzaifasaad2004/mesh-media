@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireTasksManage, serviceRole } from '@/lib/apiAuth'
+import { OPS_WRITE, requireTasksManage, requireUser, serviceRole } from '@/lib/apiAuth'
+import { canSeeTask, taskAuditLabel } from '@/lib/taskVisibility'
 import { logActivity } from '@/lib/activityLog'
 import {
   attachTaskImageUrls,
@@ -11,15 +12,20 @@ import {
 } from '@/lib/taskAttachments'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireTasksManage()
+  const auth = await requireUser()
   if ('res' in auth) return auth.res
 
   const db = serviceRole()
   const [{ data: task }, { count }] = await Promise.all([
-    db.from('tasks').select('id, title').eq('id', params.id).maybeSingle(),
+    db.from('tasks').select('id, title, visibility, created_by, assigned_to').eq('id', params.id).maybeSingle(),
     db.from('task_attachments').select('id', { count: 'exact', head: true }).eq('task_id', params.id),
   ])
-  if (!task) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+  if (!task || !canSeeTask(task, auth.user.id, auth.role)) return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+  // tasks.manage holders, or the person whose own to-do this is.
+  const ownTask = task.created_by === auth.user.id && (!task.assigned_to || task.assigned_to === auth.user.id)
+  if (!(ownTask && OPS_WRITE.includes(auth.role)) && 'res' in await requireTasksManage()) {
+    return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
+  }
   if ((count ?? 0) >= MAX_TASK_ATTACHMENTS) {
     return NextResponse.json({ error: `A task can have up to ${MAX_TASK_ATTACHMENTS} reference images` }, { status: 400 })
   }
@@ -58,7 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: error.message }, { status: 400 })
   }
 
-  await logActivity(auth.user, 'upload', 'task_attachment', attachment.id, task.title)
+  await logActivity(auth.user, 'upload', 'task_attachment', attachment.id, taskAuditLabel(task))
   const [withUrl] = await attachTaskImageUrls([{ attachments: [attachment] }])
   return NextResponse.json(withUrl.attachments?.[0], { status: 201 })
 }
