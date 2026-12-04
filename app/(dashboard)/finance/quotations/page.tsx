@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
-import { Plus, Pencil, Trash2, Eye, Send, ArrowLeft, ChevronDown, Loader2, FileOutput } from 'lucide-react'
+import { Plus, Pencil, Trash2, Eye, Send, ArrowLeft, ChevronDown, Loader2, FileOutput, FileSignature } from 'lucide-react'
 import Link from 'next/link'
 import Modal from '@/components/ui/Modal'
 import QuotationForm from '@/components/forms/QuotationForm'
@@ -273,9 +273,10 @@ export default function QuotationsPage() {
       ) : (
         <div className="card">
           <EmptyState
+            icon={FileSignature}
             title="No quotations yet"
             helper="Create your first quotation to send to a client for approval."
-            action={<button className="btn-primary btn-sm inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-3 h-3" /> New Quote</button>}
+            action={<button className="btn-primary btn-sm inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-3 h-3" /> Create quotation</button>}
           />
         </div>
       )}

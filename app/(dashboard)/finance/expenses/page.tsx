@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Plus, Pencil, Trash2, ArrowLeft, RefreshCw, Search } from 'lucide-react'
+import { Plus, Pencil, Trash2, ArrowLeft, RefreshCw, Search, Receipt } from 'lucide-react'
 import Link from 'next/link'
 import Modal from '@/components/ui/Modal'
 import ExpenseForm from '@/components/forms/ExpenseForm'
@@ -177,6 +177,7 @@ export default function ExpensesPage() {
               )) : (
                 <EmptyState
                   colSpan={6}
+                  icon={filterCat || query || dateFrom || dateTo ? Search : Receipt}
                   title={filterCat || query || dateFrom || dateTo ? 'No expenses match your filters' : 'No expenses yet'}
                   helper={filterCat || query || dateFrom || dateTo ? 'Try clearing your search or category filter.' : 'Track office costs, freelancers, software, and more.'}
                   action={!(filterCat || query || dateFrom || dateTo) ? <button className="btn-primary btn-sm inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-3 h-3" /> Add Expense</button> : undefined}

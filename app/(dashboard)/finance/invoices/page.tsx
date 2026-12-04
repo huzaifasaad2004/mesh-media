@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Plus, Pencil, Trash2, Eye, Send, ArrowLeft, ChevronDown, Loader2, Search, RefreshCw, Wallet } from 'lucide-react'
+import { Plus, Pencil, Trash2, Eye, Send, ArrowLeft, ChevronDown, Loader2, Search, RefreshCw, Wallet, FileText } from 'lucide-react'
 import Link from 'next/link'
 import Modal from '@/components/ui/Modal'
 import InvoiceForm from '@/components/forms/InvoiceForm'
@@ -329,9 +329,10 @@ export default function InvoicesPage() {
       ) : (
         <div className="card">
           <EmptyState
+            icon={invoices.length === 0 ? FileText : Search}
             title={invoices.length === 0 ? 'No invoices yet' : 'No invoices match your search'}
             helper={invoices.length === 0 ? 'Create your first invoice to start billing clients.' : 'Try a different search term or clear your filters.'}
-            action={invoices.length === 0 ? <button className="btn-primary btn-sm inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-3 h-3" /> New Invoice</button> : undefined}
+            action={invoices.length === 0 ? <button className="btn-primary btn-sm inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-3 h-3" /> Create invoice</button> : undefined}
           />
         </div>
       )}

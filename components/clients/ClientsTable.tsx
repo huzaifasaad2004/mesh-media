@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Plus, Search, ExternalLink, FileBarChart, Loader2 } from 'lucide-react'
+import { Plus, Search, ExternalLink, FileBarChart, Loader2, Users } from 'lucide-react'
 import { formatCurrency, statusColor, statusLabel } from '@/lib/utils'
 import type { Client } from '@/types/database'
 import InvitePortalButton from '@/components/clients/InvitePortalButton'
@@ -176,6 +176,7 @@ export default function ClientsTable({ clients, isManagerUp, portalUserByClient 
             )) : (
               <EmptyState
                 colSpan={3 + (Object.keys(churnByClient).length > 0 ? 1 : 0) + (isManagerUp ? 2 : 0) + 1}
+                icon={clients.length === 0 ? Users : Search}
                 title={clients.length === 0 ? 'No clients yet' : 'No clients match your search'}
                 helper={clients.length === 0 ? 'Add your first client to start tracking projects and invoices.' : 'Try a different search term or status filter.'}
                 action={clients.length === 0 && isManagerUp ? <Link href="/clients/new" className="btn-primary btn-sm inline-flex"><Plus className="w-3 h-3" /> Add your first client</Link> : undefined}

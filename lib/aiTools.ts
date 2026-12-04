@@ -433,6 +433,10 @@ export const toolDeclarations = [
         category: { type: 'string', enum: ['software', 'ads', 'freelancer', 'office', 'travel', 'other'] },
         date: { type: 'string', description: 'YYYY-MM-DD, defaults to today' },
         client_name: { type: 'string', description: 'Optional — if billable to a client' },
+        vendor: { type: 'string', description: 'Optional — shop/supplier on the receipt' },
+        vat_amount: { type: 'number', description: 'Optional — VAT in AED, only if shown on the receipt' },
+        original_amount: { type: 'number', description: 'Optional — total in the receipt currency when it was not AED' },
+        original_currency: { type: 'string', description: 'Optional — ISO code of the receipt currency, e.g. USD, PKR' },
       },
       required: ['description', 'amount'],
     },
@@ -1287,12 +1291,43 @@ async function createExpense(args: any, ctx: ToolContext) {
   const CATS = ['software', 'ads', 'freelancer', 'office', 'travel', 'other']
   const category = CATS.includes(args.category) ? args.category : 'other'
   const date = /^\d{4}-\d{2}-\d{2}$/.test(args.date ?? '') ? args.date : today()
+  // Optional receipt details (from a scanned receipt). The photo must be one
+  // of our own uploads — never an arbitrary link.
+  const vendor = String(args.vendor ?? '').trim().slice(0, 120) || null
+  const vat = Number(args.vat_amount)
+  const vatAmount = Number.isFinite(vat) && vat > 0 && vat < amount ? round2(vat) : null
+  const storagePrefix = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''}/storage/`
+  const receiptUrl = typeof args.receipt_url === 'string' && process.env.NEXT_PUBLIC_SUPABASE_URL && args.receipt_url.startsWith(storagePrefix) ? args.receipt_url : null
+  const origCurrency = /^[A-Z]{3}$/.test(String(args.original_currency ?? '').toUpperCase()) ? String(args.original_currency).toUpperCase() : null
+  const origAmount = Number(args.original_amount)
+  const original = origCurrency && origCurrency !== 'AED' && Number.isFinite(origAmount) && origAmount > 0 ? { amount: round2(origAmount), currency: origCurrency } : null
+  const fxRate = Number(args.fx_rate)
   if (!ctx.confirmed) {
-    return pending(`Log expense AED ${round2(amount).toFixed(2)}`, { description: args.description, amount_aed: round2(amount), category, date, client: client?.company_name ?? '—' }, notes)
+    return pending(`Log expense AED ${round2(amount).toFixed(2)}`, {
+      description: args.description, amount_aed: round2(amount), category, date, client: client?.company_name ?? '—',
+      ...(vendor ? { vendor } : {}),
+      ...(vatAmount != null ? { vat_aed: vatAmount } : {}),
+      ...(original ? { original: `${original.currency} ${original.amount.toFixed(2)}` } : {}),
+      ...(receiptUrl ? { receipt: 'attached' } : {}),
+    }, notes)
   }
-  const { data, error } = await ctx.writeDb.from('expenses').insert({
+  const row: Record<string, any> = {
     description: String(args.description).trim(), amount: round2(amount), category, date, client_id: client?.id ?? null, created_by: ctx.userId,
-  }).select('id, description, amount').single()
+    ...(receiptUrl ? { receipt_url: receiptUrl } : {}),
+    ...(vendor ? { vendor } : {}),
+    ...(vatAmount != null ? { vat_amount: vatAmount } : {}),
+    ...(original ? {
+      original_amount: original.amount, original_currency: original.currency,
+      ...(Number.isFinite(fxRate) && fxRate > 0 ? { fx_rate: fxRate } : {}),
+    } : {}),
+  }
+  let { data, error } = await ctx.writeDb.from('expenses').insert(row).select('id, description, amount').single()
+  // Before the speed-polish migration: no vendor / vat_amount columns.
+  if (error && (error.code === 'PGRST204' || error.code === '42703') && (vendor || vatAmount != null)) {
+    const { vendor: _v, vat_amount: _vat, ...rest } = row
+    const receipt_notes = [vendor ? `Vendor: ${vendor}` : null, vatAmount != null ? `VAT: AED ${vatAmount.toFixed(2)}` : null].filter(Boolean).join('\n')
+    ;({ data, error } = await ctx.writeDb.from('expenses').insert({ ...rest, receipt_notes }).select('id, description, amount').single())
+  }
   if (error) return { error: error.message }
   if (ctx.user) await logActivity(ctx.user, 'create', 'expense', data.id, data.description)
   return { created: true, message: `Expense **AED ${round2(num(data.amount)).toFixed(2)}** logged — ${data.description}.`, link: '/finance/expenses' }
