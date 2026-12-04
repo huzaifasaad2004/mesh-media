@@ -3,6 +3,7 @@ import { requirePayrollWrite, serviceRole } from '@/lib/apiAuth'
 import { sendPayslipEmail } from '@/lib/payslip'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
+import { recordSalaryExpense } from '@/lib/salaryExpenses'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requirePayrollWrite()
@@ -32,6 +33,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }).select().single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+  // Book it as this month's salary expense (converted to AED). Never blocks the payment.
+  await recordSalaryExpense(db, payment.id, user.id).catch((e) => console.error('Salary expense failed', e instanceof Error ? e.message : e))
 
   const emailResult = await sendPayslipEmail({
     employeeName: salary.profile?.full_name ?? 'Team Member',

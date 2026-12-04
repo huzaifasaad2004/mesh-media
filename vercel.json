@@ -31,6 +31,14 @@
     {
       "path": "/api/cron/tracker-cleanup",
       "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/ads",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/salary-expenses",
+      "schedule": "30 5 * * *"
     }
   ]
 }
