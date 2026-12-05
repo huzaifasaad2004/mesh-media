@@ -9,7 +9,9 @@ self.addEventListener('push', (event) => {
     badge: '/favicon-32.png',
     tag: data.tag || 'mesh-chat',
     data: { href: data.href || '/chat', notificationId: data.notificationId || null },
-    ...(actions.length ? { actions, requireInteraction: true } : {}),
+    // Approvals keep their buttons on screen; new ad leads stay until someone acts.
+    ...(actions.length ? { actions, requireInteraction: true } : { requireInteraction: !!data.urgent }),
+    renotify: !!data.urgent,
   }))
 })
 

@@ -16,7 +16,15 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ clientId: lead.converted_client_id, alreadyConverted: true })
   }
 
-  const { data: client, error } = await db.from('clients').insert({
+  // A proposal may already have made a client row for this lead (status
+  // "lead") — win that one instead of creating a duplicate.
+  // (It may also be an existing client matched by email — only a "lead"
+  // client moves to onboarding; an active one stays as it is.)
+  const { data: prospect } = lead.prospect_client_id
+    ? await db.from('clients').select('id, company_name, status').eq('id', lead.prospect_client_id).maybeSingle()
+    : { data: null }
+  if (prospect?.status === 'lead') await db.from('clients').update({ status: 'onboarding' }).eq('id', prospect.id)
+  const { data: client, error } = prospect ? { data: prospect, error: null } : await db.from('clients').insert({
     company_name: lead.company_name,
     email: lead.email,
     phone: lead.phone,
@@ -24,7 +32,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     notes: [lead.contact_name && `Contact: ${lead.contact_name}`, lead.notes].filter(Boolean).join('\n') || null,
     status: 'onboarding',
   }).select('id, company_name').single()
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error || !client) return NextResponse.json({ error: error?.message ?? 'Could not create the client' }, { status: 400 })
 
   await db.from('leads').update({ status: 'won', converted_client_id: client.id }).eq('id', lead.id)
   await db.from('lead_activities').insert({

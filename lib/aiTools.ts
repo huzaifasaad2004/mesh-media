@@ -8,6 +8,7 @@ import { selectTasks, visibleTasks } from '@/lib/ai/taskAccess'
 import { searchGuide } from '@/lib/ai/appGuide'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
+import { salesInsights, salesInsightsDeclaration } from '@/lib/ai/salesInsights'
 
 export interface ToolContext {
   /** RLS-scoped client, authenticated as the caller — every read tool uses
@@ -354,6 +355,7 @@ export const toolDeclarations = [
       },
     },
   },
+  salesInsightsDeclaration,
   // ── Utilities ──
   {
     name: 'calculate',
@@ -492,6 +494,7 @@ export const TOOL_STATUS: Record<string, string> = {
   get_client_statement: 'Building the statement…',
   leads_pipeline: 'Reading the pipeline…',
   search_leads: 'Searching leads…',
+  ads_and_sales_insights: 'Checking ads and lead quality…',
   calculate: 'Calculating…',
   convert_currency: 'Converting currency…',
   app_guide: 'Finding the right page…',
@@ -1118,6 +1121,8 @@ async function run(name: string, args: any, ctx: ToolContext): Promise<any> {
         })),
       }
     }
+
+    case 'ads_and_sales_insights': return salesInsights(ctx, args)
 
     // ── Utilities ─────────────────────────────────────────────
     case 'calculate': {

@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronDown, ExternalLink, Megaphone, Play, Plug, RefreshCw, Trash2, Users2 } from 'lucide-react'
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronDown, ExternalLink, Megaphone, Play, Plug, RefreshCw, Trash2, Users2, Flame, X } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import Modal from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
+import { QualityBadge } from '@/components/crm/SalesSpeed'
 
 /* ───────────── types (mirror lib/adsHub.ts buildAdsOverview) ───────────── */
 
@@ -15,8 +16,16 @@ type Creative = {
   image_url: string | null; thumbnail_url: string | null; video_id: string | null; video_url: string | null
   link_url: string | null; permalink_url: string | null; adset_name: string | null
 }
-type Ad = Metrics & { id: string; name: string; crm_leads: number; crm_cpl: number | null; creative: Creative | null }
-type Campaign = Metrics & { id: string; name: string; crm_leads: number; crm_cpl: number | null; ads: Ad[] }
+/** Good / Bad / Spam tags from the CRM (sales-speed). Optional so an older API response still renders. */
+type QualityFields = { quality?: { good: number; bad: number; spam: number; rated: number }; good_rate?: number | null; cost_per_good?: number | null }
+/** "Refresh the creative" warning from the daily sync (lib/adFatigue.ts). */
+type Fatigue = {
+  id: string; ad_account_id: string; level: 'ad' | 'adset'; object_id: string; object_name: string | null
+  campaign_name: string | null; adset_name: string | null; detected_on: string; reasons: string[]
+  metrics: Record<string, number | string | null>; summary: string
+}
+type Ad = Metrics & QualityFields & { id: string; name: string; crm_leads: number; crm_cpl: number | null; creative: Creative | null; fatigue?: Fatigue | null }
+type Campaign = Metrics & QualityFields & { id: string; name: string; crm_leads: number; crm_cpl: number | null; ads: Ad[] }
 type Account = {
   id: string; external_id: string; name: string; currency: string; business_name: string | null; token_expires_at: string | null
   status: string; auto_expense: boolean; expense_from: string; last_synced_at: string | null; last_error: string | null
@@ -27,13 +36,14 @@ type Overview = {
   range: { from: string; to: string; days: number }
   fx: { currency: string; rate: number; source: string; date: string }[]
   accounts: Account[]
-  totals: Metrics & { crm_leads: number; crm_cpl: number | null }
+  totals: Metrics & QualityFields & { crm_leads: number; crm_cpl: number | null }
+  fatigue?: Fatigue[]
   changes: Record<'spend' | 'leads' | 'cpl' | 'impressions' | 'clicks' | 'ctr', number | null>
   daily: (Metrics & { date: string })[]
   campaigns: Campaign[]
   crm: {
-    total: number; from_ads: number; won: number; by_campaign: { name: string; count: number }[]
-    recent: { id: string; name: string; company: string; source: string; status: string; created_at: string; campaign_name: string | null; ad_name: string | null }[]
+    total: number; from_ads: number; won: number; by_campaign: { name: string; count: number; good?: number; bad?: number; spam?: number }[]
+    recent: { id: string; name: string; company: string; source: string; status: string; created_at: string; campaign_name: string | null; ad_name: string | null; quality?: string | null }[]
   }
 }
 type PickAccount = { id: string; name: string; currency: string; business: string | null; active: boolean; connected: boolean }
@@ -52,6 +62,10 @@ const ago = (iso: string | null) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`
 }
 const DISPLAY = { fontFamily: 'var(--font-cormorant), Georgia, serif' }
+const goodLine = (q: QualityFields) => !q.quality?.rated ? null
+  : `${q.quality.good} of ${q.quality.rated} rated good (${q.good_rate ?? 0}%)`
+const WARN = { background: 'var(--warning-bg)', color: 'var(--warning)' }
+const REASON_LABEL: Record<string, string> = { cpl_rising: 'Cost per lead rising', frequency_high: 'Seen too often', ctr_falling: 'CTR falling' }
 
 const PERIODS = [
   { value: 'today', label: 'Today' },
@@ -182,6 +196,7 @@ export default function AdsPage() {
           )}
 
           <HeroCard data={data} />
+          {!!data.fatigue?.length && <FatigueCard data={data} onChanged={load} />}
           <DailyChart days={data.daily} />
 
           {/* Campaigns → ads */}
@@ -232,13 +247,15 @@ function Change({ value, cost, light }: { value: number | null | undefined; cost
 function HeroCard({ data }: { data: Overview }) {
   const t = data.totals
   const c = data.changes
-  const figure = (label: string, value: string, change?: number | null, cost?: boolean) => (
+  const figure = (label: string, value: string, change?: number | null, cost?: boolean, sub?: string | null) => (
     <div className="min-w-0">
       <p className="text-[11px] uppercase tracking-widest text-[#FBF3E8]/70">{label}</p>
       <p className="text-3xl leading-tight tabular-nums text-[#FBF3E8] truncate" style={DISPLAY}>{value}</p>
+      {sub && <p className="text-[11px] leading-snug text-[#FBF3E8]/75 tabular-nums mb-1">{sub}</p>}
       {change !== undefined && <Change value={change} cost={cost} light />}
     </div>
   )
+  const rated = t.quality?.rated ?? 0
   return (
     <div className="relative overflow-hidden rounded-2xl p-6 lg:p-8 text-[#FBF3E8] shadow-lg"
       style={{ background: 'linear-gradient(135deg, #5A0F15 0%, #7A1820 55%, #3B1C14 100%)' }}>
@@ -255,8 +272,8 @@ function HeroCard({ data }: { data: Overview }) {
         </div>
         <div className="grid grid-cols-3 gap-4">
           {figure('Leads', count(t.leads), c.leads)}
-          {figure('Cost / lead', aed(t.cpl), c.cpl, true)}
-          {figure('In CRM', count(t.crm_leads))}
+          {figure('Cost / lead', aed(t.cpl), c.cpl, true, t.cost_per_good != null ? `${aed(t.cost_per_good)} per good lead` : null)}
+          {figure('In CRM', count(t.crm_leads), undefined, false, rated ? `${t.good_rate ?? 0}% good · ${rated} rated` : t.crm_leads ? 'none rated yet' : null)}
         </div>
       </div>
       <div className="relative mt-6 pt-5 border-t border-white/20 grid grid-cols-3 gap-4">
@@ -270,6 +287,59 @@ function HeroCard({ data }: { data: Overview }) {
         </p>
       )}
     </div>
+  )
+}
+
+/** Ads (or ad sets) whose creative is wearing out — from the daily sync. */
+function FatigueCard({ data, onChanged }: { data: Overview; onChanged: () => void }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const ads = useMemo(() => new Map(data.campaigns.flatMap((c) => c.ads.map((a) => [a.id, a] as const))), [data.campaigns])
+  const list = data.fatigue ?? []
+  const dismiss = async (f: Fatigue) => {
+    setBusy(f.id)
+    const res = await fetch(`/api/ads/fatigue/${f.id}`, { method: 'DELETE' })
+    setBusy(null)
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? 'Could not dismiss'); return }
+    toast.success('Dismissed — it comes back only if the ad tires again')
+    onChanged()
+  }
+  return (
+    <section className="card p-5 lg:p-6" style={{ borderColor: 'var(--warning)' }}>
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={WARN}><Flame className="w-5 h-5" /></div>
+        <div className="flex-1 min-w-0">
+          <h2 className="text-2xl text-ink" style={DISPLAY}>Needs a fresh creative</h2>
+          <p className="text-sm text-taupe-500">These ads are getting expensive or people have seen them too often. A new image, video or hook usually brings the cost per lead back down.</p>
+        </div>
+      </div>
+      <div className="mt-4 divide-y divide-paper-200">
+        {list.map((f) => {
+          const ad = f.level === 'ad' ? ads.get(f.object_id) : undefined
+          const pic = ad?.creative?.thumbnail_url || ad?.creative?.image_url
+          return (
+            <div key={f.id} className="py-3 flex gap-3 items-start">
+              <div className="w-14 h-14 rounded-lg overflow-hidden bg-paper-100 shrink-0 flex items-center justify-center">
+                {pic ? <img src={pic} alt="" className="w-full h-full object-cover" loading="lazy" /> : <Megaphone className="w-5 h-5 text-taupe-500" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-ink truncate">{f.level === 'adset' ? 'Ad set · ' : ''}{f.object_name ?? 'Unnamed ad'}</p>
+                <p className="text-xs text-taupe-500 truncate">{[f.campaign_name, f.level === 'ad' ? f.adset_name : null].filter(Boolean).join(' · ')}</p>
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {f.reasons.map((r) => <span key={r} className="badge normal-case" style={WARN}>{REASON_LABEL[r] ?? r}</span>)}
+                </div>
+                <p className="text-sm text-umber-700 mt-1.5 leading-snug">{f.summary}</p>
+              </div>
+              {data.can.sync && (
+                <button onClick={() => dismiss(f)} disabled={busy === f.id} className="btn-ghost btn-sm shrink-0" title="Dismiss (e.g. already replaced)" aria-label="Dismiss warning">
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -310,28 +380,34 @@ function DailyChart({ days }: { days: Overview['daily'] }) {
   )
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="text-right">
       <p className="text-[10px] uppercase tracking-widest text-taupe-500">{label}</p>
       <p className="text-sm font-semibold text-ink tabular-nums">{value}</p>
+      {hint && <p className="text-[10px] text-taupe-500 tabular-nums">{hint}</p>}
     </div>
   )
 }
 
 function CampaignCard({ c, defaultOpen }: { c: Campaign; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
+  const tiring = c.ads.filter((a) => a.fatigue).length
   return (
     <div className="card overflow-hidden">
       <button onClick={() => setOpen(!open)} className="w-full text-left p-4 lg:p-5 flex flex-wrap items-center gap-x-6 gap-y-3 hover:bg-paper-50">
         <div className="flex-1 min-w-[200px]">
           <p className="text-lg text-ink leading-tight" style={DISPLAY}>{c.name}</p>
-          <p className="text-xs text-taupe-500">{c.ads.length} ad{c.ads.length === 1 ? '' : 's'}</p>
+          <p className="text-xs text-taupe-500 flex flex-wrap items-center gap-x-2">
+            <span>{c.ads.length} ad{c.ads.length === 1 ? '' : 's'}</span>
+            {tiring > 0 && <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--warning)' }}><Flame className="w-3 h-3" /> {tiring} tiring</span>}
+          </p>
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-5 gap-x-6 gap-y-2">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-x-6 gap-y-2">
           <Metric label="Spend" value={aed(c.spend)} />
           <Metric label="Leads" value={count(c.leads)} />
           <Metric label="Cost/lead" value={aed(c.cpl)} />
+          <Metric label="Per good lead" value={aed(c.cost_per_good)} hint={c.quality?.rated ? `${c.good_rate ?? 0}% good` : undefined} />
           <Metric label="CTR" value={pct(c.ctr)} />
           <Metric label="In CRM" value={count(c.crm_leads)} />
         </div>
@@ -370,6 +446,11 @@ function AdCard({ a }: { a: Ad }) {
             {cr.status.toLowerCase().replace(/_/g, ' ')}
           </span>
         )}
+        {a.fatigue && (
+          <span className="absolute top-2 right-2 badge gap-1 normal-case shadow-sm cursor-help" style={{ background: 'var(--warning-bg)', color: 'var(--warning)', backdropFilter: 'blur(6px)' }} title={`Refresh the creative: ${a.fatigue.summary}`}>
+            <Flame className="w-3 h-3" /> Creative tiring
+          </span>
+        )}
       </div>
       <div className="p-4 flex-1 flex flex-col gap-2">
         <p className="text-xs text-taupe-500 truncate">{a.name}</p>
@@ -382,6 +463,12 @@ function AdCard({ a }: { a: Ad }) {
           <Metric label="CPL" value={a.cpl === null ? '—' : a.cpl.toFixed(0)} />
           <Metric label="CRM" value={count(a.crm_leads)} />
         </div>
+        {!!a.quality?.rated && (
+          <p className="text-xs text-taupe-600 tabular-nums">
+            {goodLine(a)}{a.cost_per_good != null && <> · <b className="text-ink">{aed(a.cost_per_good)}</b> per good lead</>}
+          </p>
+        )}
+        {a.fatigue && <p className="text-xs rounded-lg px-2.5 py-2 leading-snug" style={WARN}>Refresh the creative — {a.fatigue.summary}.</p>}
         {(cr?.permalink_url || cr?.link_url) && (
           <div className="flex gap-3 text-xs">
             {cr.permalink_url && <a href={cr.permalink_url} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline inline-flex items-center gap-1">View post <ExternalLink className="w-3 h-3" /></a>}
@@ -405,15 +492,17 @@ function LeadsCard({ data }: { data: Overview }) {
         </div>
         <Link href="/crm" className="btn-secondary btn-sm"><Users2 className="w-3.5 h-3.5" /> Open CRM</Link>
       </div>
-      <div className="grid grid-cols-3 gap-4 mt-5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5">
         {[
-          { label: 'Leads', value: count(crm.total) },
-          { label: 'Won', value: count(crm.won) },
-          { label: 'Cost / CRM lead', value: aed(data.totals.crm_cpl) },
+          { label: 'Leads', value: count(crm.total), sub: null },
+          { label: 'Won', value: count(crm.won), sub: null },
+          { label: 'Cost / CRM lead', value: aed(data.totals.crm_cpl), sub: null },
+          { label: 'Cost / good lead', value: aed(data.totals.cost_per_good), sub: goodLine(data.totals) ?? 'Tag leads Good / Bad / Spam in the CRM' },
         ].map((f) => (
-          <div key={f.label}>
+          <div key={f.label} className="min-w-0">
             <p className="text-[11px] uppercase tracking-widest text-taupe-500">{f.label}</p>
-            <p className="text-3xl text-ink tabular-nums" style={DISPLAY}>{f.value}</p>
+            <p className="text-3xl text-ink tabular-nums truncate" style={DISPLAY}>{f.value}</p>
+            {f.sub && <p className="text-xs text-taupe-500">{f.sub}</p>}
           </div>
         ))}
       </div>
@@ -422,11 +511,14 @@ function LeadsCard({ data }: { data: Overview }) {
           <p className="section-title">By campaign</p>
           {crm.by_campaign.slice(0, 8).map((b) => (
             <div key={b.name} className="flex items-center gap-3 text-sm">
-              <span className="w-48 sm:w-64 truncate text-umber-700">{b.name}</span>
+              <span className="w-32 sm:w-64 truncate text-umber-700">{b.name}</span>
               <div className="flex-1 h-2 rounded-full bg-paper-100 overflow-hidden">
-                <div className="h-full rounded-full bg-brand-600" style={{ width: `${(b.count / max) * 100}%` }} />
+                <div className="h-full rounded-full bg-brand-600 overflow-hidden" style={{ width: `${(b.count / max) * 100}%` }}>
+                  {!!b.good && <div className="h-full" style={{ background: 'var(--success)', width: `${(b.good / b.count) * 100}%` }} title={`${b.good} good`} />}
+                </div>
               </div>
               <span className="w-8 text-right tabular-nums font-semibold">{b.count}</span>
+              <span className="w-14 text-right text-xs tabular-nums" style={{ color: b.good ? 'var(--success)' : undefined }}>{b.good ? `${b.good} good` : ''}</span>
             </div>
           ))}
         </div>
@@ -437,7 +529,8 @@ function LeadsCard({ data }: { data: Overview }) {
           <div className="divide-y divide-paper-200">
             {crm.recent.slice(0, 10).map((l) => (
               <div key={l.id} className="py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                <span className="font-medium text-ink flex-1 min-w-[160px] truncate">{l.name}</span>
+                <Link href={`/crm?lead=${l.id}`} className="font-medium text-ink flex-1 min-w-[160px] truncate hover:underline">{l.name}</Link>
+                {l.quality && <QualityBadge quality={l.quality} />}
                 <span className="text-taupe-600 truncate max-w-[260px]">{[l.campaign_name, l.ad_name].filter(Boolean).join(' · ') || (l.source === 'instagram' ? 'Instagram' : 'Facebook')}</span>
                 <span className={cn('badge', l.status === 'won' ? 'bg-emerald-50 text-emerald-700' : l.status === 'lost' ? 'bg-red-50 text-red-700' : 'bg-paper-200 text-umber-700')}>{l.status}</span>
                 <span className="text-xs text-taupe-500 w-20 text-right">{ago(l.created_at)}</span>

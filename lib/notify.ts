@@ -47,6 +47,13 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   email?: boolean
   /** false = caller sends its own phone push (e.g. chat, with nicer titles). */
   push?: boolean
+  /** Rings through: iOS time-sensitive, Android "New leads" high-priority
+   *  channel with its own sound (see lib/push.ts). For new ad leads. */
+  urgent?: boolean
+  /** Phone app extras: 'lead' = Call / WhatsApp / Snooze buttons, plus the
+   *  data those buttons need (leadId, phone, wa link). */
+  pushCategory?: 'lead'
+  pushData?: Record<string, unknown>
 }): Promise<{ id: string; user_id: string }[]> {
   const ids = Array.from(new Set(opts.userIds.filter((id): id is string => !!id)))
   if (ids.length === 0) return []
@@ -61,9 +68,11 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   // Phone (Mesh Media app) and browser push for every in-app notification.
   // With actions, the phone push carries the notification id + a category so
   // its buttons (Approve / Decline / Mark done) can answer it directly.
-  const category = opts.actions?.length ? (opts.pushCategory ?? pushCategory(opts.actions)) : undefined
+  const category = opts.pushCategory ?? (opts.actions?.length ? pushCategory(opts.actions) : undefined)
   if (opts.push !== false) await sendBrowserPush(ids, {
     title: opts.title, body: opts.body ?? '', href: opts.href ?? '/dashboard', tag: opts.category,
+    ...(opts.urgent ? { urgent: true } : {}),
+    ...(opts.pushData ? { data: opts.pushData } : {}),
     ...(category && rows.length ? {
       categoryId: category,
       notificationIds: Object.fromEntries(rows.map((r) => [r.user_id, r.id])),

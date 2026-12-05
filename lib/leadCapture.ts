@@ -2,6 +2,7 @@ import * as crypto from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto'
 import { notifyUsers, staffIds } from '@/lib/notify'
+import { startLeadRing } from '@/lib/leadSpeed'
 
 /**
  * Lead capture — Facebook / Instagram Lead Ads (Meta) and Google Ads lead
@@ -78,13 +79,18 @@ export async function createInboundLead(db: SupabaseClient, lead: Inbound): Prom
     db.from('lead_sources').update({ last_lead_at: new Date().toISOString(), status: 'active', last_error: null }).eq('id', lead.sourceRow.id),
   ])
 
-  const recipients = lead.sourceRow.assign_to ? [lead.sourceRow.assign_to] : await staffIds(db, ['owner', 'admin', 'manager'])
-  await notifyUsers(db, {
-    userIds: recipients,
-    title: `New ${LABEL[lead.source]} lead: ${name || company}`,
-    body: [lead.phone, lead.email, campaign].filter(Boolean).join(' · ') || null,
-    href: '/crm', category: 'task_assignment', email: false,
-  }).catch(() => {})
+  // Speed-to-lead: ring the owner now (urgent push with Call / WhatsApp /
+  // Snooze), re-ping every 5 min, escalate at 15 min — lib/leadSpeed.ts.
+  await startLeadRing(db, row.id).catch(async () => {
+    // Before the sales-speed migration (no ring columns) — plain alert as before.
+    const recipients = lead.sourceRow.assign_to ? [lead.sourceRow.assign_to] : await staffIds(db, ['owner', 'admin', 'manager'])
+    await notifyUsers(db, {
+      userIds: recipients,
+      title: `New ${LABEL[lead.source]} lead: ${name || company}`,
+      body: [lead.phone, lead.email, campaign].filter(Boolean).join(' · ') || null,
+      href: '/crm', category: 'task_assignment', email: false,
+    }).catch(() => {})
+  })
   return { id: row.id, created: true }
 }
 

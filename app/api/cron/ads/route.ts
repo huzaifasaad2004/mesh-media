@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireCronOrManager } from '@/lib/cron'
 import { serviceRole } from '@/lib/apiAuth'
 import { syncAdAccount, DAILY_DAYS, type AdAccountRow } from '@/lib/adsHub'
+import { detectAdFatigue } from '@/lib/adFatigue'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -21,5 +22,7 @@ export async function GET(req: NextRequest) {
       .then((r) => ({ id: a.id, ...r }))
       .catch((e) => ({ id: a.id, error: e instanceof Error ? e.message : 'failed' })))
   }
-  return NextResponse.json({ success: true, accounts: out })
+  // Creative fatigue check on the fresh numbers (warns owner/managers once per ad).
+  const fatigue = await detectAdFatigue(db).catch((e) => ({ error: e instanceof Error ? e.message : 'fatigue check failed' }))
+  return NextResponse.json({ success: true, accounts: out, fatigue })
 }
