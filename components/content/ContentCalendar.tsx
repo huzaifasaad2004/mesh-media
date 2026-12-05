@@ -31,6 +31,7 @@ const TZ = 'Asia/Dubai'
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 const STATUS: Record<string, { label: string; clientLabel?: string; color: string }> = {
+  planned: { label: 'Planned', color: 'var(--text-muted, #8A7F74)' },
   pending_manager: { label: 'Internal review', color: 'var(--warning)' },
   manager_rejected: { label: 'Back with team', color: 'var(--danger)' },
   pending_client: { label: 'Awaiting client', clientLabel: 'Needs your approval', color: 'var(--info)' },

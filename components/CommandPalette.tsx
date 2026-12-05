@@ -40,6 +40,12 @@ const PAGES: Result[] = [
   { label: 'Chat', href: '/chat' },
   { label: 'Meetings', href: '/meetings' },
   { label: 'Knowledge Base', href: '/knowledge' },
+  // Content Studio
+  { label: 'Content Studio — monthly plan', href: '/studio' },
+  { label: 'Find footage', href: '/studio/footage' },
+  { label: 'What’s working (post performance)', href: '/studio/insights' },
+  { label: 'Competitor watch', href: '/studio/competitors' },
+  { label: 'UAE seasonal planner', href: '/studio/seasons' },
 ].map((p) => ({ ...p, type: 'Page', group: 'Pages' }))
 
 const GROUP_ICON: Record<string, LucideIcon> = {

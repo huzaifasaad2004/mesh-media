@@ -14,7 +14,7 @@ import {
   LayoutDashboard, Users, CheckSquare, FolderOpen,
   FileText, DollarSign, UserCog, LogOut, Settings, FolderKanban, Inbox, Clock, CheckCircle2, Wallet,
   Menu, X, Search, FileSignature, ImageUp, HardHat, Filter, Newspaper, BookOpen, Video, MessageCircle, BarChart3, FlaskConical, Monitor, Megaphone,
-  Sunrise, Target, PieChart, CalendarDays
+  Sunrise, Target, PieChart, CalendarDays, Clapperboard
 } from 'lucide-react'
 
 const openCommandPalette = () => window.dispatchEvent(new Event('mm:open-command-palette'))
@@ -33,6 +33,7 @@ const navItems = [
   { href: '/chat',       label: 'Chat',        icon: MessageCircle },
   { href: '/meetings',   label: 'Meetings',    icon: Video },
   { href: '/content',    label: 'Content',     icon: ImageUp },
+  { href: '/studio',     label: 'Content Studio', icon: Clapperboard },
   { href: '/media',      label: 'Media Coverage', icon: Newspaper },
   { href: '/knowledge',  label: 'Knowledge Base', icon: BookOpen },
   { href: '/time',       label: 'Time',        icon: Clock },

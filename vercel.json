@@ -55,6 +55,14 @@
     {
       "path": "/api/cron/recurring-tasks",
       "schedule": "30 20 * * *"
+    },
+    {
+      "path": "/api/cron/content-engine",
+      "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron/competitor-watch",
+      "schedule": "0 4 * * 1"
     }
   ]
 }

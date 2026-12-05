@@ -9,6 +9,8 @@ import { searchGuide } from '@/lib/ai/appGuide'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
 import { salesInsights, salesInsightsDeclaration } from '@/lib/ai/salesInsights'
+// ── Content engine tools (Content Studio) — own block, see lib/ai/contentEngineTools.ts ──
+import { CONTENT_ENGINE_STATUS, CONTENT_ENGINE_TOOLS, contentEngineDeclarations, runContentEngineTool } from '@/lib/ai/contentEngineTools'
 
 export interface ToolContext {
   /** RLS-scoped client, authenticated as the caller — every read tool uses
@@ -356,6 +358,8 @@ export const toolDeclarations = [
     },
   },
   salesInsightsDeclaration,
+  // ── Content engine (footage, what's working, seasons, competitors) ──
+  ...contentEngineDeclarations,
   // ── Utilities ──
   {
     name: 'calculate',
@@ -503,6 +507,8 @@ export const TOOL_STATUS: Record<string, string> = {
   convert_currency: 'Converting currency…',
   app_guide: 'Finding the right page…',
   search_knowledge: 'Searching notes and SOPs…',
+  // Content engine
+  ...CONTENT_ENGINE_STATUS,
 }
 
 // ─── Executors ─────────────────────────────────────────────────
@@ -1127,6 +1133,13 @@ async function run(name: string, args: any, ctx: ToolContext): Promise<any> {
     }
 
     case 'ads_and_sales_insights': return salesInsights(ctx, args)
+
+    // ── Content engine (read-only, RLS via ctx.db) ────────────
+    case 'find_footage':
+    case 'content_whats_working':
+    case 'upcoming_seasons':
+    case 'competitor_watch':
+      return (CONTENT_ENGINE_TOOLS as readonly string[]).includes(name) ? runContentEngineTool(name, args, ctx) : { error: `Unknown tool: ${name}` }
 
     // ── Utilities ─────────────────────────────────────────────
     case 'calculate': {

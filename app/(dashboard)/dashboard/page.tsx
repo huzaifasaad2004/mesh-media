@@ -3,6 +3,7 @@ import { formatCurrency, statusColor, statusLabel } from '@/lib/utils'
 import { Users, CheckSquare, FileText, DollarSign, TrendingUp, Clock, ArrowUp, ArrowDown, Wallet } from 'lucide-react'
 import Link from 'next/link'
 import WorkloadPanel from '@/components/WorkloadPanel'
+import ComingUpCard from '@/components/studio/ComingUpCard'
 import QuickExpense from '@/components/QuickExpense'
 import OnboardingChecklist from '@/components/team/OnboardingChecklist'
 import RevenueChart from '@/components/dashboard/RevenueChart'
@@ -227,6 +228,9 @@ export default async function DashboardPage() {
 
       {/* Manager-only team workload (self-hides for others) */}
       <WorkloadPanel />
+
+      {/* Content Studio: UAE occasions in the next 6 weeks (staff; self-hides) */}
+      {role !== 'client' && role !== 'contractor' && <ComingUpCard />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Open Tasks */}

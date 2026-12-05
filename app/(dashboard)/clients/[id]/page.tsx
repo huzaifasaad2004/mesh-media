@@ -9,6 +9,7 @@ import AskAetherButton from '@/components/clients/AskAetherButton'
 import { HistoryButton } from '@/components/RecordHistory'
 import ClientAetherContext from '@/components/clients/ClientAetherContext'
 import ClientPackageCard from '@/components/clients/ClientPackageCard'
+import ClientStudioCard from '@/components/studio/ClientStudioCard'
 import ClientAdResultsCard from '@/components/clients/ClientAdResultsCard'
 import { computeChurnRisk, CHURN_LEVEL_LABEL, CHURN_LEVEL_COLOR } from '@/lib/churnRisk'
 
@@ -202,6 +203,9 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
         <div className="lg:col-span-2 space-y-5">
           {/* Monthly package tracker (managers edit it) */}
           <ClientPackageCard clientId={params.id} />
+
+          {/* Content Studio: what's working, occasions coming up, competitors */}
+          {role !== 'contractor' && <ClientStudioCard clientId={params.id} />}
 
           {/* Ad results shown in the client's portal — managers can hide them */}
           {isManagerUp && <ClientAdResultsCard clientId={params.id} />}
