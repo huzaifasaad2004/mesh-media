@@ -8,6 +8,8 @@ import OnboardingRun from '@/components/clients/OnboardingRun'
 import AskAetherButton from '@/components/clients/AskAetherButton'
 import { HistoryButton } from '@/components/RecordHistory'
 import ClientAetherContext from '@/components/clients/ClientAetherContext'
+import ClientPackageCard from '@/components/clients/ClientPackageCard'
+import ClientAdResultsCard from '@/components/clients/ClientAdResultsCard'
 import { computeChurnRisk, CHURN_LEVEL_LABEL, CHURN_LEVEL_COLOR } from '@/lib/churnRisk'
 
 export default async function ClientDetailPage({ params }: { params: { id: string } }) {
@@ -198,6 +200,12 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
 
         {/* Right column */}
         <div className="lg:col-span-2 space-y-5">
+          {/* Monthly package tracker (managers edit it) */}
+          <ClientPackageCard clientId={params.id} />
+
+          {/* Ad results shown in the client's portal — managers can hide them */}
+          {isManagerUp && <ClientAdResultsCard clientId={params.id} />}
+
           {/* Tasks */}
           <div className="card">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">

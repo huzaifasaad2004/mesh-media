@@ -67,6 +67,10 @@ function Doc(p: PdfDocProps) {
   const isReceipt = p.type === 'receipt'
   const isPaid = (isInvoice && p.status === 'paid') || isReceipt
   const balanceDue = isPaid ? 0 : Math.max(0, p.total - (p.amountPaid ?? 0))
+  // Receipts show what was actually received — the total, or (for a part
+  // payment receipt, status 'partially_paid') the amount paid so far.
+  const received = isReceipt && p.status === 'partially_paid' && p.amountPaid !== undefined ? p.amountPaid : p.total
+  const receiptBalance = isReceipt ? Math.max(0, p.total - received) : 0
   return (
     <Document title={`${isReceipt ? 'Payment Receipt' : isInvoice ? 'Invoice' : 'Quotation'} ${p.number}`} author={COMPANY.name}>
       <Page size="A4" style={st.page}>
@@ -82,7 +86,7 @@ function Doc(p: PdfDocProps) {
             {(isInvoice || isReceipt) && (
               <View style={{ alignItems: 'flex-end', marginTop: 6 }}>
                 <Text style={st.label}>{isReceipt ? 'Amount Received' : 'Balance Due'}</Text>
-                <Text style={{ fontFamily: 'Times-Bold', fontSize: 14, color: isPaid ? '#238B57' : BRAND }}>AED {fmt(isReceipt ? p.total : balanceDue)}</Text>
+                <Text style={{ fontFamily: 'Times-Bold', fontSize: 14, color: isPaid ? '#238B57' : BRAND }}>AED {fmt(isReceipt ? received : balanceDue)}</Text>
               </View>
             )}
           </View>
@@ -203,14 +207,15 @@ function Doc(p: PdfDocProps) {
                 <Text style={[st.bold, isPaid ? { color: '#238B57' } : {}]}>AED {fmt(balanceDue)}</Text>
               </View>
             )}
-            {isReceipt && <View style={[st.row, { marginTop: 3 }]}><Text style={st.bold}>Amount Received</Text><Text style={[st.bold, { color: '#238B57' }]}>AED {fmt(p.total)}</Text></View>}
+            {isReceipt && <View style={[st.row, { marginTop: 3 }]}><Text style={st.bold}>Amount Received</Text><Text style={[st.bold, { color: '#238B57' }]}>AED {fmt(received)}</Text></View>}
+            {isReceipt && receiptBalance > 0.005 && <View style={[st.row, { marginTop: 3 }]}><Text style={st.bold}>Balance Remaining</Text><Text style={st.bold}>AED {fmt(receiptBalance)}</Text></View>}
           </View>
         </View>
 
         {/* Amount in words */}
         <View style={{ backgroundColor: '#faf8f5', borderWidth: 1, borderColor: CREAM, borderRadius: 3, paddingVertical: 5, paddingHorizontal: 10, marginBottom: 11, flexDirection: 'row' }}>
-          <Text style={{ color: '#888', marginRight: 6 }}>Total In Words:</Text>
-          <Text style={{ fontFamily: 'Helvetica-BoldOblique', color: BRAND, flex: 1 }}>{amountToWords(p.total)}</Text>
+          <Text style={{ color: '#888', marginRight: 6 }}>{isReceipt && received !== p.total ? 'Received In Words:' : 'Total In Words:'}</Text>
+          <Text style={{ fontFamily: 'Helvetica-BoldOblique', color: BRAND, flex: 1 }}>{amountToWords(isReceipt ? received : p.total)}</Text>
         </View>
 
         {/* Bank details (invoices) */}

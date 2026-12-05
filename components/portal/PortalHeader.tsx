@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { LogOut } from 'lucide-react'
 import { getInitials } from '@/lib/utils'
 
-export default function PortalHeader({ name, avatarUrl, tag = 'Client portal', profileHref }: { name: string; avatarUrl?: string | null; tag?: string; profileHref?: string | null }) {
+export default function PortalHeader({ name, avatarUrl, tag = 'Client portal', profileHref, width = 'max-w-4xl' }: { name: string; avatarUrl?: string | null; tag?: string; profileHref?: string | null; width?: string }) {
   const router = useRouter()
   const supabase = createClient()
 
@@ -18,7 +18,7 @@ export default function PortalHeader({ name, avatarUrl, tag = 'Client portal', p
 
   return (
     <header className="border-b border-paper-200 bg-paper-0">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+      <div className={`${width} mx-auto px-4 sm:px-6 py-4 flex items-center justify-between`}>
         <div className="flex items-center gap-2.5 min-w-0">
           <img src="/brand/mm_mark_maroon.png" alt="Mesh Media" className="w-7 h-8 object-contain flex-shrink-0" />
           <span className="text-lg font-semibold text-ink" style={{ fontFamily: 'var(--font-cormorant), Georgia, serif' }}>

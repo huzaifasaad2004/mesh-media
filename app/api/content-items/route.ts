@@ -5,6 +5,7 @@ import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
 import { hasPermission } from '@/lib/permissions'
 import { isAdmin } from '@/lib/roles'
+import { cleanContentFields } from '@/lib/deliverables'
 
 // RLS-scoped: managers+ see everything; a member sees their own submissions
 // plus items for clients they're assigned to.
@@ -19,7 +20,8 @@ export async function GET() {
   return NextResponse.json(data)
 }
 
-// Body: { client_id, project_id?, title, description?, file_url?, manager_id }
+// Body: { client_id, project_id?, title, description?, file_url?, manager_id,
+//         scheduled_for?, platform?, deliverable_type?, media_type?, media_urls?, thumbnail_url? }
 export async function POST(req: NextRequest) {
   const auth = await requireStaff()
   if ('res' in auth) return auth.res
@@ -39,6 +41,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Optional calendar/media fields (post date, platform, deliverable type, slides).
+  const extra = cleanContentFields(body as Record<string, unknown>)
+  if ('error' in extra) return NextResponse.json({ error: extra.error }, { status: 400 })
+  delete extra.fields.task_id // linked later via PATCH, which checks the task's client
+
   const db = serviceRole()
 
   // The chosen recipient must actually be a manager+ — never trust the client body alone.
@@ -53,6 +60,7 @@ export async function POST(req: NextRequest) {
     title,
     description: body.description || null,
     file_url: body.file_url || null,
+    ...extra.fields,
     created_by: auth.user.id,
     assigned_manager_id: managerProfile.id,
     status: 'pending_manager',

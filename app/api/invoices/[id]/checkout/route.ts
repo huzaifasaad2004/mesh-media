@@ -2,7 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serviceRole } from '@/lib/apiAuth'
 import { getStripe } from '@/lib/stripe'
 
+const round2 = (n: number) => Math.round(n * 100) / 100
+/** Smallest part payment accepted online (whole balance is always allowed). */
+const MIN_PART_PAYMENT = 10
+
 // Intentionally public — clients pay via the emailed invoice link without a session.
+// Body (all optional):
+//   amount     — pay part of the balance (≥ AED 10, ≤ balance). Default: the whole balance.
+//   return_to  — 'app'    → Stripe returns to the phone app (meshmedia://) via
+//                             /api/invoices/[id]/checkout/return
+//                'portal' → back to the web client portal's Billing page
+//                (default)→ the public invoice page, as before.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   let stripe
   try {
@@ -10,6 +20,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 503 })
   }
+
+  const input = await req.json().catch(() => ({})) as { amount?: unknown; return_to?: unknown }
 
   const db = serviceRole()
   const { data: invoice, error } = await db
@@ -21,9 +33,27 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (invoice.status === 'paid') return NextResponse.json({ error: 'This invoice is already paid' }, { status: 400 })
   if (invoice.status === 'cancelled') return NextResponse.json({ error: 'This invoice was cancelled' }, { status: 400 })
 
-  const remaining = Number(invoice.total) - Number(invoice.amount_paid ?? 0)
+  const remaining = round2(Number(invoice.total) - Number(invoice.amount_paid ?? 0))
+  if (remaining <= 0) return NextResponse.json({ error: 'Nothing is left to pay on this invoice' }, { status: 400 })
+
+  let amount = remaining
+  if (input.amount !== undefined && input.amount !== null && input.amount !== '') {
+    const asked = round2(Number(input.amount))
+    const min = Math.min(MIN_PART_PAYMENT, remaining)
+    if (!Number.isFinite(asked) || asked < min || asked > remaining) {
+      return NextResponse.json({ error: `Enter an amount between AED ${min.toFixed(2)} and AED ${remaining.toFixed(2)}` }, { status: 400 })
+    }
+    amount = asked
+  }
+  const partial = amount < remaining
+
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin
   const client = invoice.client as any
+  const back = input.return_to === 'app'
+    ? { success: `${baseUrl}/api/invoices/${invoice.id}/checkout/return?status=paid`, cancel: `${baseUrl}/api/invoices/${invoice.id}/checkout/return?status=cancelled` }
+    : input.return_to === 'portal'
+      ? { success: `${baseUrl}/portal/billing?paid=${invoice.id}`, cancel: `${baseUrl}/portal/billing?cancelled=${invoice.id}` }
+      : { success: `${baseUrl}/invoice/${invoice.id}?paid=1`, cancel: `${baseUrl}/invoice/${invoice.id}?paid=0` }
 
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
@@ -32,18 +62,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     line_items: [{
       price_data: {
         currency: 'aed',
-        unit_amount: Math.round(remaining * 100),
+        unit_amount: Math.round(amount * 100),
         product_data: {
-          name: `Invoice ${invoice.invoice_number}`,
+          name: partial ? `Part payment · Invoice ${invoice.invoice_number}` : `Invoice ${invoice.invoice_number}`,
           description: client?.company_name ? `${client.company_name} · MeshMedia` : 'MeshMedia',
         },
       },
       quantity: 1,
     }],
-    metadata: { invoice_id: invoice.id, invoice_number: invoice.invoice_number },
-    success_url: `${baseUrl}/invoice/${invoice.id}?paid=1`,
-    cancel_url: `${baseUrl}/invoice/${invoice.id}?paid=0`,
+    // The webhook records exactly what Stripe collected (amount_total), and
+    // the session id makes recording it idempotent.
+    metadata: { invoice_id: invoice.id, invoice_number: invoice.invoice_number, amount: amount.toFixed(2), partial: partial ? '1' : '0' },
+    success_url: back.success,
+    cancel_url: back.cancel,
   })
 
-  return NextResponse.json({ url: session.url })
+  return NextResponse.json({ url: session.url, amount, partial })
 }
