@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Plus, Pencil, Trash2, LayoutGrid, List, Search, SlidersHorizontal, X, Images, ExternalLink, Lock, ShieldCheck } from 'lucide-react'
+import { Plus, Pencil, Trash2, LayoutGrid, List, Search, SlidersHorizontal, X, Images, ExternalLink, Lock, ShieldCheck, Sun, Repeat, MessageSquare, Layers } from 'lucide-react'
+import Link from 'next/link'
 import Modal from '@/components/ui/Modal'
 import TaskForm from '@/components/forms/TaskForm'
 import TaskComments from '@/components/tasks/TaskComments'
@@ -10,6 +11,8 @@ import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatDate, statusColor, statusLabel, getInitials } from '@/lib/utils'
 import { TASK_VISIBILITY_LABELS } from '@/lib/taskVisibility'
+import { DELIVERABLE_LABELS, isDeliverableType } from '@/lib/taskDeliverables'
+import MyDay from '@/components/tasks/MyDay'
 
 const PAGE_SIZE = 10
 
@@ -59,6 +62,26 @@ function VisibilityIcon({ visibility }: { visibility?: string | null }) {
   return null
 }
 
+/** Small extras on a task row: what it is (deliverable), whether it repeats, and its comments. */
+function TaskMeta({ task }: { task: any }) {
+  const type: unknown = task.deliverable_type
+  const deliverable = isDeliverableType(type) ? DELIVERABLE_LABELS[type] : null
+  if (!deliverable && !task.series_id && !task.comment_count) return null
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {deliverable && <span className="rounded-full bg-paper-100 px-1.5 py-px text-[10px] font-medium text-umber-700">{deliverable}</span>}
+      {task.series_id && <span title="Repeats" className="inline-flex text-taupe-500"><Repeat className="w-3 h-3" aria-label="Repeating task" /></span>}
+      {task.comment_count > 0 && (
+        <span title={task.unread_comments ? `${task.unread_comments} new comment${task.unread_comments === 1 ? '' : 's'}` : `${task.comment_count} comment${task.comment_count === 1 ? '' : 's'}`}
+          className={`inline-flex items-center gap-0.5 text-[11px] ${task.unread_comments ? 'text-brand-700 font-semibold' : 'text-taupe-500'}`}>
+          <MessageSquare className="w-3 h-3" />{task.comment_count}
+          {task.unread_comments > 0 && <span className="w-1.5 h-1.5 rounded-full bg-brand-600 ml-0.5" />}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function Highlight({ text, query }: { text: string; query: string }) {
   const words = query.trim().split(/\s+/).filter(Boolean).map(escapeRegExp)
   if (!words.length || !text) return <>{text}</>
@@ -76,7 +99,9 @@ export default function TasksPage() {
   const [formInstance, setFormInstance] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [view, setView] = useState<'board' | 'list'>('board')
+  const [view, setViewState] = useState<'myday' | 'board' | 'list'>('board')
+  const [myDayKey, setMyDayKey] = useState(0)
+  const [deepLink, setDeepLink] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -105,9 +130,19 @@ export default function TasksPage() {
     }
   }, [])
 
+  const setView = (next: 'myday' | 'board' | 'list') => {
+    setViewState(next)
+    try { localStorage.setItem('tasks-view', next) } catch { /* private mode */ }
+  }
+
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('q')
+    const params = new URLSearchParams(window.location.search)
+    const q = params.get('q')
     if (q) setQuery(q)
+    // ?task=<id> (from notifications) opens that task; ?view=myday jumps to My Day.
+    setDeepLink(params.get('task'))
+    const wanted = params.get('view') ?? (() => { try { return localStorage.getItem('tasks-view') } catch { return null } })()
+    if (wanted === 'myday' || wanted === 'board' || wanted === 'list') setViewState(wanted)
   }, [])
 
   useEffect(() => {
@@ -141,13 +176,31 @@ export default function TasksPage() {
   }
 
   const openEdit = (task: any) => { setEditingTask(task); setFormInstance(n => n + 1); setShowModal(true) }
+  const openById = (id: string) => {
+    const task = tasks.find(t => t.id === id)
+    if (task) openEdit(task)
+    else toast.error('That task isn’t available to you any more')
+  }
+
+  // Open the task a notification linked to, once the list has loaded.
+  useEffect(() => {
+    if (!deepLink || loading) return
+    setDeepLink(null)
+    openById(deepLink)
+    window.history.replaceState(null, '', window.location.pathname)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLink, loading])
   const openNew = () => { setEditingTask(null); setFormInstance(n => n + 1); setShowModal(true) }
   // Members can add and fully edit their own to-dos (assigned to themselves).
   const canAddOwn = canManage || myRole === 'member'
   const isOwnTask = (task: any) => !!meId && task?.created_by === meId && (!task.assigned_to || task.assigned_to === meId)
   const canDelete = (task: any) => canManage || (myRole === 'member' && isOwnTask(task))
-  const handleClose = () => { setShowModal(false); setEditingTask(null) }
-  const handleSuccess = () => { handleClose(); fetchTasks() }
+  const handleClose = () => {
+    // Opening a task reads its comments — clear its "new comments" dot.
+    if (editingTask?.id) setTasks(p => p.map(t => t.id === editingTask.id ? { ...t, unread_comments: 0 } : t))
+    setShowModal(false); setEditingTask(null)
+  }
+  const handleSuccess = () => { handleClose(); fetchTasks(); setMyDayKey(k => k + 1) }
 
   const isOverdue = (t: any) => t.due_date && t.due_date < today() && t.status !== 'done'
 
@@ -218,6 +271,7 @@ export default function TasksPage() {
       {task.client?.company_name && (
         <p className="text-xs text-taupe-500 mt-1">{task.client.company_name}</p>
       )}
+      <div className="mt-1.5 empty:hidden"><TaskMeta task={task} /></div>
       {task.attachments?.length > 0 && (
         <div className="flex items-center gap-1 mt-2 text-[11px] text-brand-700">
           <Images className="w-3.5 h-3.5" />
@@ -260,7 +314,17 @@ export default function TasksPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canManage && (
+            <Link href="/tasks/templates" className="btn-secondary hidden sm:inline-flex" title="Task templates — e.g. a monthly content package">
+              <Layers className="w-4 h-4" /> Templates
+            </Link>
+          )}
           <div className="flex bg-paper-100 rounded-lg p-0.5">
+            <button onClick={() => setView('myday')}
+              className={`px-2.5 py-1.5 rounded-md transition-colors flex items-center gap-1.5 text-xs font-medium ${view === 'myday' ? 'bg-white shadow-sm text-ink' : 'text-taupe-500'}`}
+              title="My day — what to work on today">
+              <Sun className="w-4 h-4" /> <span className="hidden sm:inline">My day</span>
+            </button>
             <button onClick={() => setView('board')}
               className={`px-2.5 py-1.5 rounded-md transition-colors ${view === 'board' ? 'bg-white shadow-sm text-ink' : 'text-taupe-500'}`}
               title="Board view">
@@ -286,6 +350,11 @@ export default function TasksPage() {
         </div>
       )}
 
+      {view === 'myday' ? (
+        <div className="max-w-3xl">
+          <MyDay refreshKey={myDayKey} onOpenTask={openById} onChanged={fetchTasks} />
+        </div>
+      ) : (<>
       {/* Unified filters — these apply to both board and list views. */}
       <div className="card px-4 py-3 mb-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
@@ -416,6 +485,7 @@ export default function TasksPage() {
                     <div className="flex items-center gap-2">
                       <VisibilityIcon visibility={task.visibility} />
                       <span><Highlight text={task.title} query={query} /></span>
+                      <TaskMeta task={task} />
                       {task.attachments?.length > 0 && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-brand-700 bg-brand-50 rounded-full px-1.5 py-0.5" title={`${task.attachments.length} reference images`}>
                           <Images className="w-3 h-3" /> {task.attachments.length}
@@ -474,6 +544,7 @@ export default function TasksPage() {
           <Pagination page={currentPage} pageCount={pageCount} total={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
         </div>
       )}
+      </>)}
 
       <Modal
         isOpen={showModal}

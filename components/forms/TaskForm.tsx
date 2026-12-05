@@ -10,6 +10,8 @@ import {
   type TaskAttachment,
 } from '@/lib/taskAttachmentTypes'
 import { TASK_VISIBILITIES, TASK_VISIBILITY_HINTS, TASK_VISIBILITY_LABELS, type TaskVisibility } from '@/lib/taskVisibility'
+import { DELIVERABLE_LABELS, DELIVERABLE_TYPES } from '@/lib/taskDeliverables'
+import RepeatPicker, { NO_REPEAT, repeatPayload, SeriesPanel, type RepeatDraft } from '@/components/tasks/RepeatPicker'
 
 const VISIBILITY_ICONS: Record<TaskVisibility, typeof Lock> = { private: Lock, managers: ShieldCheck, team: Users }
 
@@ -87,7 +89,10 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
     due_date: (initialData?.due_date as string) ?? '',
     reference_url: (initialData?.reference_url as string) ?? '',
     visibility: ((initialData?.visibility as string) ?? 'team') as TaskVisibility,
+    deliverable_type: (initialData?.deliverable_type as string) ?? '',
   })
+  const [repeat, setRepeat] = useState<RepeatDraft>(NO_REPEAT)
+  const seriesId = (initialData?.series_id as string) || ''
   // An "Only me" task can only be yours (or unassigned).
   const assigneeOptions = form.visibility === 'private' ? profiles.filter(p => p.id === currentUserId) : profiles
   const chooseVisibility = (visibility: TaskVisibility) => setForm(prev => ({
@@ -169,7 +174,10 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
       due_date: form.due_date || null,
       description: form.description || null,
       reference_url: form.reference_url || null,
+      deliverable_type: form.deliverable_type || null,
     }
+    const repeatRule = seriesId ? null : repeatPayload(repeat)
+    if (!persistedTaskId && repeatRule) payload.repeat = repeatRule
     if (!canChangeVisibility) delete payload.visibility
     if (personalOnly) {
       // Your own to-do: the server keeps it assigned to you with no client/project.
@@ -189,6 +197,14 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
       const taskId = id ?? data.id
       if (!taskId) throw new Error('The task was saved, but its images could not be attached')
       if (!id) setPersistedTaskId(taskId)
+
+      // An existing task that should now repeat.
+      if (id && !statusOnly && repeatRule) {
+        const made = await fetch('/api/task-series', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: id, repeat: repeatRule }) })
+        const madeData = await made.json().catch(() => ({}))
+        if (!made.ok) throw new Error(`Task saved, but the repeat wasn’t: ${madeData.error ?? 'something went wrong'}`)
+        setRepeat(NO_REPEAT)
+      }
 
       if (!statusOnly && pendingImages.length) {
         const remaining = [...pendingImages]
@@ -438,6 +454,30 @@ export default function TaskForm({ onSuccess, clients, profiles, initialData, st
           <label className={labelClass}>Due Date</label>
           <input className={inputClass} type="date" value={form.due_date} onChange={set('due_date')} />
         </div>
+        <div>
+          <label className={labelClass}>Deliverable</label>
+          <select className={inputClass} value={form.deliverable_type} onChange={set('deliverable_type')}>
+            <option value="">Not a deliverable</option>
+            {DELIVERABLE_TYPES.map((type) => <option key={type} value={type}>{DELIVERABLE_LABELS[type]}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className={labelClass}>Repeat</label>
+        {seriesId ? (
+          <SeriesPanel seriesId={seriesId} />
+        ) : (
+          <>
+            <RepeatPicker value={repeat} onChange={setRepeat} startDate={form.due_date || undefined} />
+            {repeat.mode !== 'none' && (
+              <p className="text-xs text-taupe-500 mt-1.5">
+                {persistedTaskId ? 'This task becomes the first one; ' : 'The first one is due on the first matching date; '}
+                the next copies are created automatically a few days ahead of their due date.
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       {error && <p className="text-red-500 text-sm" role="alert">{error}</p>}

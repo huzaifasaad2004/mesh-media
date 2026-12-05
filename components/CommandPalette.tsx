@@ -14,6 +14,8 @@ const PAGES: Result[] = [
   { type: 'Page', label: 'Ads', href: '/ads' },
   { type: 'Page', label: 'Creative Lab', href: '/creative-lab' },
   { type: 'Page', label: 'Tasks', href: '/tasks' },
+  { type: 'Page', label: 'My day', href: '/tasks?view=myday' },
+  { type: 'Page', label: 'Task templates', href: '/tasks/templates' },
   { type: 'Page', label: 'Time', href: '/time' },
   { type: 'Page', label: 'Activity', href: '/activity' },
   { type: 'Page', label: 'Finance', href: '/finance' },
