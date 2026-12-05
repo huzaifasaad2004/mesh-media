@@ -17,13 +17,13 @@ export const TASK_VISIBILITIES: TaskVisibility[] = ['private', 'managers', 'team
 export const TASK_VISIBILITY_LABELS: Record<TaskVisibility, string> = {
   private: 'Only me',
   managers: 'Me + managers',
-  team: 'Everyone on the team',
+  team: 'Normal task',
 }
 
 export const TASK_VISIBILITY_HINTS: Record<TaskVisibility, string> = {
   private: 'A personal to-do. Nobody else can see it — not even managers.',
-  managers: 'You, whoever it’s assigned to, and the owner/admins/managers.',
-  team: 'Visible like any normal task.',
+  managers: 'Only you, whoever it’s assigned to and the owner/admins/managers. Kept out of client reports, the office TV and Aether.',
+  team: 'Usual access (assignee + owner/admins/managers). Counts toward packages and client reports.',
 }
 
 const MANAGER_ROLES = ['owner', 'admin', 'manager']

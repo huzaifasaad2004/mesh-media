@@ -1260,7 +1260,7 @@ async function createTask(args: any, ctx: ToolContext) {
     return pending(`Create task “${args.title}”`, {
       title: args.title, assignee: assignee?.full_name ?? 'Unassigned', due_date: due ?? 'none', priority,
       client: client?.company_name ?? '—', project: project?.name ?? '—',
-      visible_to: visibility === 'private' ? 'Only me' : visibility === 'managers' ? 'Me + managers' : 'Everyone on the team',
+      visible_to: visibility === 'private' ? 'Only me' : visibility === 'managers' ? 'Me + managers' : 'Normal task',
       ...(args.description ? { description: args.description } : {}),
     }, notes)
   }
