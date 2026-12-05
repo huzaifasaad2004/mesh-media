@@ -71,7 +71,7 @@ async function ring(db: SupabaseClient, l: LeadLite, n: number, platformLabel: s
     body: [l.phone, l.email, n === 1 ? campaign : 'Tap Call or WhatsApp — the clock is running'].filter(Boolean).join(' · ') || null,
     href: `/crm?lead=${l.id}`, category: 'task_assignment', email: false,
     // ringStartedAt / deadline let the phone show the countdown on the lock screen.
-    urgent: true, pushCategory: 'lead', pushData: { ...(await pushData(db, l, owner)), ringStartedAt: new Date(started).toISOString(), deadline: new Date(deadline).toISOString() },
+    urgent: true, pushCategory: 'lead', pushData: { ...(await pushData(db, l, owner)), leadName: who, ringStartedAt: new Date(started).toISOString(), deadline: new Date(deadline).toISOString() },
   })
   // Lock-screen countdown on iPhones that registered for it (no-op without APNs keys).
   if (n === 1) {
