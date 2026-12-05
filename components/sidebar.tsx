@@ -14,7 +14,7 @@ import {
   LayoutDashboard, Users, CheckSquare, FolderOpen,
   FileText, DollarSign, UserCog, LogOut, Settings, FolderKanban, Inbox, Clock, CheckCircle2, Wallet,
   Menu, X, Search, FileSignature, ImageUp, HardHat, Filter, Newspaper, BookOpen, Video, MessageCircle, BarChart3, FlaskConical, Monitor, Megaphone,
-  Sunrise, Target, PieChart, CalendarDays, Clapperboard, Gift, UserPlus
+  Sunrise, Target, PieChart, CalendarDays, Clapperboard, Gift, UserPlus, Award, Film
 } from 'lucide-react'
 
 const openCommandPalette = () => window.dispatchEvent(new Event('mm:open-command-palette'))
@@ -23,6 +23,7 @@ const navItems = [
   { href: '/dashboard',  label: 'Dashboard',  icon: LayoutDashboard },
   { href: '/briefing',   label: 'Briefing',    icon: Sunrise },
   { href: '/goals',      label: 'Goals',       icon: Target },
+  { href: '/culture',    label: 'Culture',     icon: Award },
   { href: '/crm',        label: 'CRM',         icon: Filter },
   { href: '/clients',    label: 'Clients',     icon: Users },
   { href: '/referrals',  label: 'Referrals',   icon: Gift },
@@ -35,6 +36,7 @@ const navItems = [
   { href: '/meetings',   label: 'Meetings',    icon: Video },
   { href: '/content',    label: 'Content',     icon: ImageUp },
   { href: '/studio',     label: 'Content Studio', icon: Clapperboard },
+  { href: '/recap-reels', label: 'Recap Reels', icon: Film },
   { href: '/media',      label: 'Media Coverage', icon: Newspaper },
   { href: '/knowledge',  label: 'Knowledge Base', icon: BookOpen },
   { href: '/time',       label: 'Time',        icon: Clock },

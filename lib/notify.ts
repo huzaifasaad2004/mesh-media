@@ -6,6 +6,9 @@ import { sendBrowserPush } from '@/lib/push'
 /** Keep in sync with the notification_preferences CHECK constraint
  *  (extended through phase51_chat_notifications.sql). */
 export type NotifyCategory = 'task_assignment' | 'approval_request' | 'content_review' | 'critical_alert' | 'task_feedback' | 'meeting' | 'chat'
+  // Shout-outs and badges (lib/culture/*): always sent with email: false,
+  // so it never needs a notification_preferences row.
+  | 'culture'
 export type NotificationAction = 'approve' | 'reject' | 'complete' | 'reply'
 
 const escapeHtml = (value: string) => value

@@ -8,6 +8,7 @@ import PortalQuoteActions from '@/components/portal/PortalQuoteActions'
 import PortalContentActions from '@/components/portal/PortalContentActions'
 import PortalRequests from '@/components/portal/PortalRequests'
 import PackageTrackerView from '@/components/portal/PackageTrackerView'
+import { PortalRecapSummary } from '@/components/portal/PortalRecapReels'
 import AdResultsView from '@/components/portal/AdResultsView'
 import PayNowButton from '@/components/portal/PayNowButton'
 import ReferAFriend from '@/components/portal/ReferAFriend'
@@ -77,6 +78,7 @@ export default async function PortalPage() {
 
         {/* This month's package — hidden until a package is set up or something is delivered */}
         <div className="md:col-span-2 space-y-2">
+          <PortalRecapSummary />
           <PackageTrackerView endpoint="/api/portal/package" variant="summary" hideWhenEmpty />
         </div>
 
