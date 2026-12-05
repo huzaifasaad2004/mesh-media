@@ -31,9 +31,10 @@ export function useNow(intervalMs = 1000) {
   return now
 }
 
-/** An inbound (ad / form) lead nobody has contacted yet, from the last day. */
+/** An inbound (ad / form) lead nobody has contacted yet, from the last day.
+ *  (`=== null`: before the sales-speed migration the column is missing → no timer.) */
 export const isWaiting = (l: any) =>
-  l && l.status === 'open' && !l.created_by && !l.first_contacted_at && Date.now() - Date.parse(l.created_at) < 86400_000
+  l && l.status === 'open' && !l.created_by && l.first_contacted_at === null && Date.now() - Date.parse(l.created_at) < 86400_000
 
 export function elapsed(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000))
