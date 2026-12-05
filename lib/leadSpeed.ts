@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { notifyUsers, staffIds } from '@/lib/notify'
 import { fillTemplate, FALLBACK_TEMPLATE, normalizePhone, pickTemplate, waLink, type WaTemplate } from '@/lib/salesContact'
+import { startLeadLiveActivities } from '@/lib/apns'
 
 /**
  * Speed-to-lead. A new ad lead "rings" its owner (urgent push with Call /
@@ -55,18 +56,30 @@ async function ownerName(db: SupabaseClient, id: string | null) {
   return (data?.full_name as string | null) ?? null
 }
 
-/** Ring #n for a lead (n = 1 for the very first alert). */
-async function ring(db: SupabaseClient, l: LeadLite, n: number, platformLabel: string) {
+/** Ring #n for a lead (n = 1 for the very first alert). `startedAt` = when
+ *  the 15-minute clock started (ring_started_at). */
+async function ring(db: SupabaseClient, l: LeadLite, n: number, platformLabel: string, startedAt?: string | null) {
   const owner = await ownerName(db, l.assigned_to)
   const who = displayName(l)
   const campaign = typeof l.ad_details?.campaign_name === 'string' ? l.ad_details.campaign_name : null
+  const userIds = await recipientsFor(db, l)
+  const started = startedAt ? Date.parse(startedAt) : Date.now()
+  const deadline = started + ESCALATE_AFTER_MIN * 60000
   await notifyUsers(db, {
-    userIds: await recipientsFor(db, l),
+    userIds,
     title: n === 1 ? `📞 New ${platformLabel} lead: ${who}` : `⏱ Still waiting · ${who} (${(n - 1) * RING_EVERY_MIN} min)`,
     body: [l.phone, l.email, n === 1 ? campaign : 'Tap Call or WhatsApp — the clock is running'].filter(Boolean).join(' · ') || null,
     href: `/crm?lead=${l.id}`, category: 'task_assignment', email: false,
-    urgent: true, pushCategory: 'lead', pushData: await pushData(db, l, owner),
+    // ringStartedAt / deadline let the phone show the countdown on the lock screen.
+    urgent: true, pushCategory: 'lead', pushData: { ...(await pushData(db, l, owner)), ringStartedAt: new Date(started).toISOString(), deadline: new Date(deadline).toISOString() },
   })
+  // Lock-screen countdown on iPhones that registered for it (no-op without APNs keys).
+  if (n === 1) {
+    await startLeadLiveActivities(userIds, {
+      leadId: l.id, name: who, detail: [platformLabel === 'ad' ? 'Ad lead' : `${platformLabel} lead`, campaign].filter(Boolean).join(' · ') || null,
+      startedAt: started, deadline,
+    })
+  }
 }
 
 const PLATFORM: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', google_ads: 'Google Ads', tiktok: 'TikTok', linkedin: 'LinkedIn' }
@@ -80,7 +93,7 @@ export async function startLeadRing(db: SupabaseClient, leadId: string) {
     .select('id, company_name, contact_name, phone, email, assigned_to, ad_details, source').maybeSingle()
   if (error) throw new Error(error.message)
   if (!l) return
-  await ring(db, l as LeadLite, 1, PLATFORM[l.source ?? ''] ?? 'ad')
+  await ring(db, l as LeadLite, 1, PLATFORM[l.source ?? ''] ?? 'ad', now)
 }
 
 /** Every minute while a lead waits: re-ping (5 / 10 min) and escalate (15 min). */
@@ -124,7 +137,7 @@ export async function runLeadAlerts(db: SupabaseClient) {
     const { data: claimed } = await db.from('leads').update({ ring_count: row.ring_count + 1, last_ring_at: new Date().toISOString() })
       .eq('id', row.id).eq('ring_count', row.ring_count).is('first_contacted_at', null).select('id').maybeSingle()
     if (!claimed) continue
-    await ring(db, row, row.ring_count + 1, PLATFORM[row.source ?? ''] ?? 'ad').catch(() => {})
+    await ring(db, row, row.ring_count + 1, PLATFORM[row.source ?? ''] ?? 'ad', row.ring_started_at).catch(() => {})
     out.pinged++
   }
   return out
