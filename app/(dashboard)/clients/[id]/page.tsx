@@ -10,6 +10,8 @@ import { HistoryButton } from '@/components/RecordHistory'
 import ClientAetherContext from '@/components/clients/ClientAetherContext'
 import ClientPackageCard from '@/components/clients/ClientPackageCard'
 import ClientAdResultsCard from '@/components/clients/ClientAdResultsCard'
+import ClientHealthCard from '@/components/clients/ClientHealthCard'
+import QuoteOnboardingCard from '@/components/clients/QuoteOnboardingCard'
 import { computeChurnRisk, CHURN_LEVEL_LABEL, CHURN_LEVEL_COLOR } from '@/lib/churnRisk'
 
 export default async function ClientDetailPage({ params }: { params: { id: string } }) {
@@ -107,8 +109,10 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left column */}
         <div className="space-y-5">
+          {/* Client health (managers: daily score with reasons + trend) */}
+          {isManagerUp && <ClientHealthCard clientId={params.id} />}
           {/* Client Pulse — churn/health signal */}
-          <div className="card p-5">
+          {!isManagerUp && <div className="card p-5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="flex items-center gap-2"><Activity className="w-4 h-4 text-gray-400" /> Client Pulse</h3>
               <span className={`badge ${CHURN_LEVEL_COLOR[churn.level]}`}>{CHURN_LEVEL_LABEL[churn.level]}</span>
@@ -130,7 +134,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 </li>
               ))}
             </ul>
-          </div>
+          </div>}
 
           {/* Client Info — contact details (email/phone/website) are a
               manager+ concern; a member only needs to know who the client is. */}
@@ -194,6 +198,8 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
           {/* Client Portal Access — invite/access control is a manager+ action */}
           {isManagerUp && <PortalAccessCard clientId={params.id} clientEmail={client.email} />}
 
+          {/* Onboarding — quote accepted → client, package, tasks, invite, kickoff */}
+          {isManagerUp && <QuoteOnboardingCard clientId={params.id} />}
           {/* Onboarding */}
           {isManagerUp && <OnboardingRun clientId={params.id} />}
         </div>

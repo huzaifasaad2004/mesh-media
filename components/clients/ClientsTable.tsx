@@ -24,7 +24,7 @@ export default function ClientsTable({ clients, isManagerUp, portalUserByClient 
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [page, setPage] = useState(1)
-  const [churnByClient, setChurnByClient] = useState<Record<string, { score: number; level: ChurnLevel }>>({})
+  const [churnByClient, setChurnByClient] = useState<Record<string, { score: number; level: ChurnLevel; change?: number | null; why?: string }>>({})
   const [runningReports, setRunningReports] = useState(false)
   const toast = useToast()
 
@@ -39,14 +39,23 @@ export default function ClientsTable({ clients, isManagerUp, portalUserByClient 
   }
 
   useEffect(() => {
-    fetch('/api/clients/churn-risk')
+    // Daily health score (lib/clientHealth.ts) first; the older churn score is the fallback.
+    fetch('/api/clients/health')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.clients) throw new Error('no health')
+        const map: Record<string, { score: number; level: ChurnLevel; change?: number | null; why?: string }> = {}
+        for (const row of d.clients) map[row.client_id] = { score: row.score, level: row.level, change: row.change_7d, why: (row.reasons ?? []).map((x: { text: string }) => x.text).join(' · ') }
+        setChurnByClient(map)
+      })
+      .catch(() => fetch('/api/clients/churn-risk')
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => {
         const map: Record<string, { score: number; level: ChurnLevel }> = {}
         for (const row of rows) map[row.client_id] = { score: row.score, level: row.level }
         setChurnByClient(map)
       })
-      .catch(() => {})
+      .catch(() => {}))
   }, [])
 
   const statusGroups = ['active', 'onboarding', 'lead', 'paused', 'churned']
@@ -146,8 +155,9 @@ export default function ClientsTable({ clients, isManagerUp, portalUserByClient 
                 {Object.keys(churnByClient).length > 0 && (
                   <td className="px-5 py-3">
                     {churnByClient[client.id] ? (
-                      <span className={`badge ${CHURN_LEVEL_COLOR[churnByClient[client.id].level]}`} title={`Health score: ${churnByClient[client.id].score}/100`}>
-                        {CHURN_LEVEL_LABEL[churnByClient[client.id].level]}
+                      <span className={`badge ${CHURN_LEVEL_COLOR[churnByClient[client.id].level]}`} title={`Health score: ${churnByClient[client.id].score}/100${churnByClient[client.id].why ? ` — ${churnByClient[client.id].why}` : ''}`}>
+                        {CHURN_LEVEL_LABEL[churnByClient[client.id].level]} <span className="tabular-nums opacity-70">{churnByClient[client.id].score}</span>
+                        {!!churnByClient[client.id].change && <span className="tabular-nums">{churnByClient[client.id].change! < 0 ? ' ↓' : ' ↑'}</span>}
                       </span>
                     ) : '—'}
                   </td>

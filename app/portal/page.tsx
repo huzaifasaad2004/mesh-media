@@ -10,6 +10,7 @@ import PortalRequests from '@/components/portal/PortalRequests'
 import PackageTrackerView from '@/components/portal/PackageTrackerView'
 import AdResultsView from '@/components/portal/AdResultsView'
 import PayNowButton from '@/components/portal/PayNowButton'
+import ReferAFriend from '@/components/portal/ReferAFriend'
 
 export const dynamic = 'force-dynamic'
 
@@ -88,6 +89,9 @@ export default async function PortalPage() {
             </Link>
           </div>
         )}
+
+        {/* Refer a friend — personal link + credit */}
+        <ReferAFriend variant="card" />
 
         {/* Projects */}
         <div className="card p-5">

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { BarChart3, CalendarDays, CreditCard, Home, PackageCheck } from 'lucide-react'
+import { BarChart3, CalendarDays, CreditCard, Gift, Home, PackageCheck } from 'lucide-react'
 
 /** The client portal's sections. "Results" only shows when the agency
  *  hasn't hidden ad results for this client. */
@@ -14,6 +14,7 @@ export default function PortalNav({ showResults, width = 'max-w-5xl' }: { showRe
     { href: '/portal/package', label: 'Package', icon: PackageCheck },
     { href: '/portal/billing', label: 'Billing', icon: CreditCard },
     ...(showResults ? [{ href: '/portal/results', label: 'Results', icon: BarChart3 }] : []),
+    { href: '/portal/referrals', label: 'Refer', icon: Gift },
   ]
   return (
     <nav className="border-b border-paper-200 bg-paper-0 sticky top-0 z-20" aria-label="Portal sections">
