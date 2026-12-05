@@ -51,6 +51,10 @@
     {
       "path": "/api/cron/weekly-summary",
       "schedule": "0 4 * * 0"
+    },
+    {
+      "path": "/api/cron/recurring-tasks",
+      "schedule": "30 20 * * *"
     }
   ]
 }
