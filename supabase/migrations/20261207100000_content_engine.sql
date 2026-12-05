@@ -158,7 +158,7 @@ create table if not exists public.media_tags (
   tagged_at        timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
-  constraint media_tags_source_check check (
+  constraint media_tags_source_ref_check check (
     (source = 'file' and file_id is not null and content_item_id is null)
     or (source = 'content_item' and content_item_id is not null and file_id is null)
   )
