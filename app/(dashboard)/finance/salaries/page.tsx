@@ -8,6 +8,7 @@ import SalaryForm from '@/components/forms/SalaryForm'
 import SalaryPaymentsModal from '@/components/finance/SalaryPaymentsModal'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { HistoryButton } from '@/components/RecordHistory'
 
 export default function SalariesPage() {
   const [salaries, setSalaries] = useState<any[]>([])
@@ -130,12 +131,15 @@ export default function SalariesPage() {
                     </td>
                     {canManage && (
                       <td className="px-5 py-3">
+                        <div className="ml-auto flex items-center gap-1">
+                          <HistoryButton variant="icon" table="salaries" id={sal.id} label={sal.profile?.full_name ?? 'Salary'} />
                         {!sal.effective_to && (
-                          <div className="ml-auto flex items-center gap-1">
+                          <div className="flex items-center gap-1">
                             <button onClick={() => { setEditingSalary(sal); setShowModal(true) }} className="btn-secondary btn-sm flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
                             <button onClick={() => setPayingSalaryId(sal.id)} className="btn-secondary btn-sm flex items-center gap-1"><DollarSign className="w-3 h-3" /> Payments</button>
                           </div>
                         )}
+                        </div>
                       </td>
                     )}
                   </tr>

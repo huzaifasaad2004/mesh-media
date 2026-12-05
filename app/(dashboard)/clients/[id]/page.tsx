@@ -6,6 +6,7 @@ import { ArrowLeft, ExternalLink, Phone, Mail, Globe, Activity } from 'lucide-re
 import PortalAccessCard from '@/components/clients/PortalAccessCard'
 import OnboardingRun from '@/components/clients/OnboardingRun'
 import AskAetherButton from '@/components/clients/AskAetherButton'
+import { HistoryButton } from '@/components/RecordHistory'
 import ClientAetherContext from '@/components/clients/ClientAetherContext'
 import { computeChurnRisk, CHURN_LEVEL_LABEL, CHURN_LEVEL_COLOR } from '@/lib/churnRisk'
 
@@ -95,6 +96,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 <ExternalLink className="w-3 h-3" /> Drive Folder
               </a>
             )}
+            {isManagerUp && <HistoryButton table="clients" id={params.id} label={client.company_name} />}
             {isManagerUp && <Link href={`/clients/${params.id}/edit`} className="btn-primary btn-sm">Edit</Link>}
           </div>
         </div>

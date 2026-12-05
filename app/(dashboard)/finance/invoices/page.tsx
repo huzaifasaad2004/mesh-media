@@ -7,6 +7,7 @@ import Modal from '@/components/ui/Modal'
 import InvoiceForm from '@/components/forms/InvoiceForm'
 import InvoicePaymentsModal from '@/components/finance/InvoicePaymentsModal'
 import Pagination from '@/components/ui/Pagination'
+import { HistoryButton } from '@/components/RecordHistory'
 import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate, statusColor, statusLabel } from '@/lib/utils'
@@ -227,6 +228,7 @@ export default function InvoicesPage() {
                       <Wallet className="w-4 h-4" />
                     </button>
                   )}
+                  <HistoryButton variant="tile" table="invoices" id={inv.id} label={inv.invoice_number} />
                   <button onClick={() => openEdit(inv)} className="flex-1 flex items-center justify-center rounded text-gray-500 hover:text-brand-600 hover:bg-brand-50 transition-colors" style={{ minHeight: 40 }}>
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -311,6 +313,7 @@ export default function InvoicesPage() {
                             <Wallet className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        <HistoryButton variant="icon" table="invoices" id={inv.id} label={inv.invoice_number} />
                         <button onClick={() => openEdit(inv)} className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-brand-600 hover:bg-brand-50 transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>

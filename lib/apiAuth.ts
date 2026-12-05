@@ -22,9 +22,13 @@ export function stripProtected<T extends Record<string, unknown>>(body: T) {
   return rest
 }
 
-/** Service-role client — BYPASSES RLS. Only use after an explicit role check. */
-export const serviceRole = () =>
-  createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+/** Service-role client — BYPASSES RLS. Only use after an explicit role check.
+ *  Pass the signed-in person's id (`serviceRole(auth.user.id)`) on writes so
+ *  record history (supabase/migrations/20261206120000_people_ops.sql) can say
+ *  who made the change — the header is only trusted for the service role. */
+export const serviceRole = (actorId?: string) =>
+  createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    actorId ? { global: { headers: { 'x-mesh-actor': actorId } } } : undefined)
 
 /** The authenticated caller, their role, and an RLS-scoped client. */
 export async function requireUser(): Promise<Authed | Denied> {

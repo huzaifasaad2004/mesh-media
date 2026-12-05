@@ -4,6 +4,7 @@ import { Users, CheckSquare, FileText, DollarSign, TrendingUp, Clock, ArrowUp, A
 import Link from 'next/link'
 import WorkloadPanel from '@/components/WorkloadPanel'
 import QuickExpense from '@/components/QuickExpense'
+import OnboardingChecklist from '@/components/team/OnboardingChecklist'
 import RevenueChart from '@/components/dashboard/RevenueChart'
 import ExpenseDonut from '@/components/dashboard/ExpenseDonut'
 import { getEffectivePermissions } from '@/lib/permissions'
@@ -172,6 +173,7 @@ export default async function DashboardPage() {
         {hasFinance && <QuickExpense />}
       </div>
 
+      {role !== 'client' && <OnboardingChecklist />}
       {/* Owner cockpit: morning briefing (managers+, self-hiding) and goal rings */}
       <DashboardBriefing />
       <GoalRings />

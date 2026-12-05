@@ -6,10 +6,19 @@ type PushPayload = {
   /** Phone app only: in-app notification id per recipient (user id → id), so
    *  action buttons can answer it (POST /api/notifications/[id]/action). */
   notificationIds?: Record<string, string>
-  /** Phone app only: iOS/Android category with buttons — 'approval'
-   *  (Approve/Decline), 'task' (Mark done/Reply), 'reply' (Reply). Only sent
-   *  together with that recipient's notificationId. */
-  categoryId?: 'approval' | 'task' | 'reply'
+  /** iOS/Android category with buttons — 'approval' (Approve/Decline),
+   *  'content' (Send to client/Send back), 'task' (Mark done/Reply), 'reply'
+   *  (Reply). Only sent together with that recipient's notificationId.
+   *  Browsers that support notification buttons get Approve/Reject for
+   *  'approval' and 'content' (public/push-sw.js). */
+  categoryId?: 'approval' | 'task' | 'reply' | 'content'
+}
+
+/** Buttons for browser notifications (Chrome/Edge/Android; Safari ignores them). */
+function browserActions(categoryId: PushPayload['categoryId']) {
+  if (categoryId === 'approval') return [{ action: 'approve', title: 'Approve' }, { action: 'reject', title: 'Reject' }]
+  if (categoryId === 'content') return [{ action: 'approve', title: 'Send to client' }, { action: 'reject', title: 'Send back' }]
+  return undefined
 }
 
 function configured() {
@@ -67,11 +76,19 @@ export async function sendBrowserPush(userIds: string[], payload: PushPayload) {
   await sendExpoPush(phones, payload)
   if (!browsers.length || !configured()) return
   await Promise.all(browsers.map(async (subscription) => {
+    // With an answerable notification for this person, the browser shows
+    // Approve / Reject; the service worker calls the same role-checked
+    // action endpoint as the bell menu.
+    const notificationId = payload.notificationIds?.[subscription.user_id]
+    const actions = notificationId ? browserActions(payload.categoryId) : undefined
     try {
       await webpush.sendNotification({
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-      }, JSON.stringify({ title: payload.title, body: payload.body, href: payload.href, tag: payload.tag }), { TTL: 3600 })
+      }, JSON.stringify({
+        title: payload.title, body: payload.body, href: payload.href, tag: payload.tag,
+        ...(actions ? { notificationId, actions } : {}),
+      }), { TTL: 3600 })
     } catch (error: any) {
       if (error?.statusCode === 404 || error?.statusCode === 410) {
         await db.from('browser_push_subscriptions').delete().eq('id', subscription.id)

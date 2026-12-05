@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Monitor, Trash2, X, ImageOff, Download, ShieldCheck } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Monitor, Trash2, X, ImageOff, Download, ShieldCheck, Palmtree } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { cn, getInitials } from '@/lib/utils'
 
@@ -10,8 +10,10 @@ type Person = {
   tracked_seconds: number; active_pct: number | null; first_block: string | null; last_block: string | null
   working_now: boolean; tracker_online: boolean; has_tracker: boolean; last_seen_at: string | null
   screen_permission: string | null; platform: string | null
+  on_leave?: { type: string; half: boolean } | null
+  attendance?: { first_in: string | null; last_out: string | null; worked_seconds: number; running: boolean } | null
 }
-type Team = { day: string; can_see_all: boolean; me: string; can_delete_any: boolean; people: Person[] }
+type Team = { day: string; holiday?: string | null; can_see_all: boolean; me: string; can_delete_any: boolean; people: Person[] }
 type Block = {
   id: string; block_start: string; tracked_seconds: number; active_seconds: number; activity_pct: number | null
   taken_at: string | null; screenshot_status: string; deleted: boolean; image_url: string | null; working_on: string | null
@@ -103,6 +105,11 @@ export default function ActivityPage() {
         </div>
       </div>
 
+      {team?.holiday && (
+        <p className="text-sm rounded-lg px-3 py-2 flex items-center gap-2" style={{ color: 'var(--warning)', background: 'var(--warning-bg)' }}>
+          <Palmtree className="w-4 h-4" /> {team.holiday} — public holiday
+        </p>
+      )}
       {team && me && !me.has_tracker && <InstallCard />}
 
       <div className={cn('grid gap-5', team?.can_see_all ? 'lg:grid-cols-[280px_1fr]' : '')}>
@@ -122,9 +129,14 @@ export default function ActivityPage() {
                       style={{ background: p.working_now ? 'var(--success)' : p.tracker_online ? 'var(--warning)' : '#c8c2ba' }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-ink truncate">{p.name}</p>
+                    <p className="text-sm font-medium text-ink truncate flex items-center gap-1.5">
+                      <span className="truncate">{p.name}</span>
+                      {p.on_leave && <span className="badge !px-1.5 !py-0 text-[10px] flex-shrink-0" style={{ color: 'var(--warning)', background: 'var(--warning-bg)' }}>{p.on_leave.half ? 'Half day off' : 'On leave'}</span>}
+                    </p>
                     <p className="text-xs text-taupe-500 truncate">
-                      {!p.has_tracker ? 'Tracker not installed' : p.working_now ? 'Working now' : p.tracked_seconds ? `${clock(p.first_block!)}–${clock(new Date(Date.parse(p.last_block!) + 600_000).toISOString())}` : 'No time today'}
+                      {p.attendance?.first_in ? attendanceLine(p.attendance, p.working_now && day === todayDubai())
+                        : p.on_leave ? 'Away today'
+                        : !p.has_tracker ? 'Tracker not installed' : p.working_now ? 'Working now' : 'No time today'}
                     </p>
                   </div>
                   <div className="text-right">
@@ -146,6 +158,7 @@ export default function ActivityPage() {
               <Stat label="Status" value={person.working_now ? 'Working' : person.tracker_online ? 'Online, timer off' : person.has_tracker ? 'Offline' : 'No tracker'} />
             </div>
           )}
+          {person && <AttendanceWeek userId={person.id} day={day} />}
           {person?.screen_permission === 'denied' && (
             <p className="text-sm rounded-lg px-3 py-2" style={{ color: 'var(--warning)', background: 'var(--warning-bg)' }}>
               Screen recording permission is off on {person.name}&apos;s computer, so no screenshots are being taken.
@@ -249,6 +262,54 @@ function InstallCard() {
         {MAC_URL && <a className="btn-primary" href={MAC_URL}><Download className="w-4 h-4" /> Mac</a>}
         {WIN_URL && <a className="btn-secondary" href={WIN_URL}><Download className="w-4 h-4" /> Windows</a>}
         {!MAC_URL && !WIN_URL && <span className="text-xs text-taupe-500">Ask your manager for the installer.</span>}
+      </div>
+    </div>
+  )
+}
+
+/** "in 9:12 · out 18:40 · 7h 20m" (out shows "now" while the timer runs). */
+function attendanceLine(a: { first_in: string | null; last_out: string | null; worked_seconds: number; running: boolean }, workingNow = false) {
+  const parts = [a.first_in ? `in ${clock(a.first_in)}` : null, a.running || workingNow ? 'still in' : a.last_out ? `out ${clock(a.last_out)}` : null,
+    a.worked_seconds ? hm(a.worked_seconds) : null]
+  return parts.filter(Boolean).join(' · ')
+}
+
+type AttDay = { day: string; first_in: string | null; last_out: string | null; worked_seconds: number; running: boolean; leave: { type: string; half: boolean } | null; holiday: string | null; weekend: boolean }
+
+/** The person's last 7 days: in / out / worked, leave and holidays. */
+function AttendanceWeek({ userId, day }: { userId: string; day: string }) {
+  const [days, setDays] = useState<AttDay[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    setDays(null); setFailed(false)
+    fetch(`/api/attendance?user=${userId}&to=${day}`)
+      .then(async (r) => { const d = await r.json(); if (!live) return; if (!r.ok) setFailed(true); else setDays((d.days ?? []).slice().reverse()) })
+      .catch(() => live && setFailed(true))
+    return () => { live = false }
+  }, [userId, day])
+  if (failed) return null
+  const total = (days ?? []).reduce((s, d) => s + d.worked_seconds, 0)
+  return (
+    <div className="rounded-xl border border-sand-300 bg-white">
+      <div className="flex items-baseline justify-between px-4 pt-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-taupe-500">Attendance · last 7 days</p>
+        <p className="text-sm text-umber-700 tabular-nums">{days ? hm(total) : ''}</p>
+      </div>
+      <div className="grid grid-cols-7 gap-1 sm:gap-2 p-3">
+        {(days ?? Array.from({ length: 7 }, () => null)).map((d, i) => (
+          <div key={d?.day ?? i} className={cn('rounded-lg px-1 sm:px-2 py-2 text-center min-w-0', d?.day === day ? 'bg-paper-200' : 'bg-paper-50', !d && 'animate-pulse h-[68px]')}>
+            {d && (
+              <>
+                <p className="text-[10px] uppercase tracking-wide text-taupe-500">{new Date(`${d.day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</p>
+                <p className="stat-number !text-lg leading-tight text-ink">{d.worked_seconds ? hm(d.worked_seconds).replace(/ 0m$/, '') : '—'}</p>
+                <p className="text-[10px] text-taupe-500 truncate" title={d.holiday ?? undefined}>
+                  {d.leave ? (d.leave.half ? 'Half day off' : 'On leave') : d.holiday ? 'Holiday' : d.first_in ? `${clock(d.first_in)}${d.last_out && !d.running ? `–${clock(d.last_out)}` : ''}` : d.weekend ? 'Weekend' : ''}
+                </p>
+              </>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   )

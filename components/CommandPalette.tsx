@@ -21,6 +21,8 @@ const PAGES: Result[] = [
   { type: 'Page', label: 'Task templates', href: '/tasks/templates' },
   { type: 'Page', label: 'Time', href: '/time' },
   { type: 'Page', label: 'Activity', href: '/activity' },
+  { type: 'Page', label: 'Leave', href: '/leave' },
+  { type: 'Page', label: 'Request leave', href: '/leave?new=1' },
   { type: 'Page', label: 'Finance', href: '/finance' },
   { type: 'Page', label: 'Invoices', href: '/finance/invoices' },
   { type: 'Page', label: 'Quotations', href: '/finance/quotations' },

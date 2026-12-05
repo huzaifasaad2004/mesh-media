@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { Plus, Pencil, Trash2, Eye, Send, ArrowLeft, ChevronDown, Loader2, FileOutput } from 'lucide-react'
 import Link from 'next/link'
 import Modal from '@/components/ui/Modal'
+import { HistoryButton } from '@/components/RecordHistory'
 import QuotationForm from '@/components/forms/QuotationForm'
 import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
@@ -173,6 +174,7 @@ export default function QuotationsPage() {
                       <FileOutput className="w-4 h-4" />
                     </a>
                   )}
+                  <HistoryButton variant="tile" table="quotations" id={q.id} label={q.quote_number} />
                   <button onClick={() => openEdit(q)} className="flex-1 flex items-center justify-center rounded text-gray-500 hover:text-brand-600 hover:bg-brand-50 transition-colors" style={{ minHeight: 40 }}>
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -256,6 +258,7 @@ export default function QuotationsPage() {
                             <FileOutput className="w-3.5 h-3.5" />
                           </a>
                         )}
+                        <HistoryButton variant="icon" table="quotations" id={q.id} label={q.quote_number} />
                         <button onClick={() => openEdit(q)} className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-brand-600 hover:bg-brand-50 transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>

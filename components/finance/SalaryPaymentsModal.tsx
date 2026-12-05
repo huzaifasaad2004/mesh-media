@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Eye, Pencil, Loader2, Check, X } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { HistoryButton } from '@/components/RecordHistory'
 
 type Payment = { id: string; amount: number; payment_date: string; period: string }
 
@@ -128,6 +129,7 @@ export default function SalaryPaymentsModal({
                     <a href={`/payslip/${p.id}`} target="_blank" rel="noopener noreferrer" className="btn-ghost btn-sm" title="View payslip">
                       <Eye className="w-3.5 h-3.5" />
                     </a>
+                    <HistoryButton variant="icon" table="salary_payments" id={p.id} label={p.period} />
                     <button onClick={() => startEdit(p)} className="btn-ghost btn-sm" title="Edit date/amount">
                       <Pencil className="w-3.5 h-3.5" />
                     </button>

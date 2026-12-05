@@ -13,6 +13,7 @@ export interface Profile {
   role: UserRole
   avatar_url: string | null
   archived_at?: string | null
+  phone?: string | null
   created_at: string
 }
 
