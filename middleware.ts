@@ -67,6 +67,10 @@ export async function middleware(request: NextRequest) {
     || request.nextUrl.pathname.startsWith('/api/cron/')
     // Portal sign-in link requests come from the login page, before any session exists.
     || request.nextUrl.pathname === '/api/auth/portal-link'
+    // Client referral links (m3m.ae/r/<code>) and their form — public by
+    // design; the API validates, rate-limits and never reveals client data.
+    || request.nextUrl.pathname.startsWith('/r/')
+    || request.nextUrl.pathname.startsWith('/api/referrals/public/')
 
   // The mobile app has no cookies — it sends its Supabase session token as
   // `Authorization: Bearer` instead (see lib/supabase/server.ts). Verify it

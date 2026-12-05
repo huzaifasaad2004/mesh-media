@@ -3,6 +3,7 @@ import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { notifyUsers } from '@/lib/notify'
 import { emitAutomationEvent } from '@/lib/automations/engine'
+import { runQuoteOnboarding } from '@/lib/quoteOnboarding'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -74,6 +75,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       eventKey: quote.id, actorId: user.id, entityId: quote.id, entityType: 'quotation', clientId: quote.client_id,
       values: { quote_number: quote.quote_number, client_name: company, company_name: company, total: quote.total, status },
     })
+    // Automatic onboarding: package, this month's tasks, kickoff slots, account
+    // manager told (lib/quoteOnboarding.ts). Never blocks the acceptance.
+    await runQuoteOnboarding(db, quote.id, { trigger: 'client', baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin })
+      .catch((e) => console.error('quote onboarding failed', e))
   }
 
   return NextResponse.json({ success: true, status })

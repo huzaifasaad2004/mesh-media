@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
+import { applyReferralCreditsBestEffort } from '@/lib/referrals'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -73,6 +74,8 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   }
 
   await db.from('quotations').update({ converted_invoice_id: invoice.id }).eq('id', params.id)
+  // Earned referral credits come off the client's next invoice (lib/referrals.ts).
+  await applyReferralCreditsBestEffort(db, invoice.id)
 
   return NextResponse.json({ success: true, invoice_id: invoice.id, invoice_number })
 }

@@ -5,6 +5,7 @@ import { requireCronOrFinanceWrite } from '@/lib/cron'
 import { logActivity } from '@/lib/activityLog'
 import { COMPANY, DEFAULT_TERMS } from '@/lib/company'
 import { notifyUsers } from '@/lib/notify'
+import { applyReferralCreditsBestEffort } from '@/lib/referrals'
 
 export const runtime = 'nodejs'
 
@@ -59,6 +60,8 @@ async function run(req: NextRequest) {
       unit_price: client.monthly_retainer,
       amount: client.monthly_retainer,
     })
+    // Earned referral credits come off before the invoice is emailed (lib/referrals.ts).
+    await applyReferralCreditsBestEffort(db, invoice.id)
 
     if (resend && client.email) {
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin

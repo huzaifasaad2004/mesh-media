@@ -5,6 +5,7 @@ import { isAdmin } from '@/lib/roles'
 import { logActivity } from '@/lib/activityLog'
 import { computeTotals } from '@/lib/documentTotals'
 import { emitAutomationEvent } from '@/lib/automations/engine'
+import { runQuoteOnboarding } from '@/lib/quoteOnboarding'
 
 const admin = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -67,6 +68,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       eventKey: data.id, actorId: auth.user.id, entityId: data.id, entityType: 'quotation', clientId: data.client_id,
       values: { quote_number: data.quote_number, client_name: client?.company_name, company_name: client?.company_name, total: data.total, status: data.status },
     })
+    // Automatic onboarding (lib/quoteOnboarding.ts) — never blocks the save.
+    await runQuoteOnboarding(admin(), data.id, { trigger: 'staff', actorId: auth.user.id, baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin })
+      .catch((e) => console.error('quote onboarding failed', e))
   }
   return NextResponse.json(data)
 }
