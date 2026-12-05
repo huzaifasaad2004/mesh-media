@@ -36,15 +36,31 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length]
 }
 
+/** Classic Soundex ("Moise" and "Moys" → M200) so spoken names that voice
+ *  transcription spells by sound still find the right client or person. */
+function soundex(s: string): string {
+  if (!/^[a-z]+$/.test(s)) return ''
+  const code: Record<string, string> = { b: '1', f: '1', p: '1', v: '1', c: '2', g: '2', j: '2', k: '2', q: '2', s: '2', x: '2', z: '2', d: '3', t: '3', l: '4', m: '5', n: '5', r: '6' }
+  let out = s[0], last = code[s[0]] ?? ''
+  for (const ch of s.slice(1)) {
+    const c = code[ch] ?? ''
+    if (c && c !== last) out += c
+    if (ch !== 'h' && ch !== 'w') last = c
+  }
+  return (out + '000').slice(0, 4)
+}
+
 /** 0..1 similarity of two single tokens (typo tolerant). */
 function tokenSim(a: string, b: string): number {
   if (a === b) return 1
   if (a.length >= 3 && b.startsWith(a)) return 0.9
   if (b.length >= 3 && a.startsWith(b)) return 0.85
-  if (Math.max(a.length, b.length) < 5) return 0 // "sara" vs "zara": too short to call a typo
+  // Sounds the same (voice notes): same first letter + Soundex, similar length.
+  const phonetic = a.length >= 3 && b.length >= 3 && Math.abs(a.length - b.length) <= 2 && soundex(a) !== '' && soundex(a) === soundex(b) ? 0.66 : 0
+  if (Math.max(a.length, b.length) < 5) return phonetic // "sara" vs "zara": too short to call a typo
   const d = levenshtein(a, b)
   const sim = 1 - d / Math.max(a.length, b.length)
-  return sim >= 0.7 ? sim * 0.9 : 0
+  return Math.max(sim >= 0.7 ? sim * 0.9 : 0, phonetic)
 }
 
 /** 0..1 score of how well `query` matches `candidate`. */
