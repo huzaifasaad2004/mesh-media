@@ -28,5 +28,8 @@ export function navVisible(role: string | null | undefined, href: string, permis
   // Mesh's own ad accounts: managers, or anyone with finance access (it's spend).
   if (href === '/ads') return role === 'manager' || has('finance.read')
   if (href === '/creative-lab') return has('creative.read') || has('creative.write')
+  // Owner cockpit: briefing for managers, profit needs finance, goals for all staff.
+  if (href === '/briefing') return role === 'manager'
+  if (href === '/profit') return has('finance.read')
   return isStaff(role)
 }

@@ -8,6 +8,9 @@ type Result = { type: string; label: string; href: string }
 
 const PAGES: Result[] = [
   { type: 'Page', label: 'Dashboard', href: '/dashboard' },
+  { type: 'Page', label: 'Morning briefing', href: '/briefing' },
+  { type: 'Page', label: 'Goals', href: '/goals' },
+  { type: 'Page', label: 'Profit per client', href: '/profit' },
   { type: 'Page', label: 'Clients', href: '/clients' },
   { type: 'Page', label: 'Projects', href: '/projects' },
   { type: 'Page', label: 'Campaign Reports', href: '/campaign-reporting' },
