@@ -1333,7 +1333,7 @@ async function createExpense(args: any, ctx: ToolContext) {
     const receipt_notes = [vendor ? `Vendor: ${vendor}` : null, vatAmount != null ? `VAT: AED ${vatAmount.toFixed(2)}` : null].filter(Boolean).join('\n')
     ;({ data, error } = await ctx.writeDb.from('expenses').insert({ ...rest, receipt_notes }).select('id, description, amount').single())
   }
-  if (error) return { error: error.message }
+  if (error || !data) return { error: error?.message ?? 'Could not save the expense' }
   if (ctx.user) await logActivity(ctx.user, 'create', 'expense', data.id, data.description)
   return { created: true, message: `Expense **AED ${round2(num(data.amount)).toFixed(2)}** logged — ${data.description}.`, link: '/finance/expenses' }
 }

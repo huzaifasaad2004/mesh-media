@@ -19,7 +19,7 @@ const escapeHtml = (value: string) => value
  * the caller aren't readable under RLS). Returns the inserted rows
  * ({ id, user_id }) — the phone push carries each id so its buttons work.
  */
-export type PushCategory = 'approval' | 'task' | 'reply' | 'content'
+export type PushCategory = 'approval' | 'task' | 'reply' | 'content' | 'lead'
 
 /** Which phone-notification buttons fit these actions (see lib/push.ts). */
 function pushCategory(actions: NotificationAction[] = []): PushCategory | undefined {
@@ -50,9 +50,8 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   /** Rings through: iOS time-sensitive, Android "New leads" high-priority
    *  channel with its own sound (see lib/push.ts). For new ad leads. */
   urgent?: boolean
-  /** Phone app extras: 'lead' = Call / WhatsApp / Snooze buttons, plus the
-   *  data those buttons need (leadId, phone, wa link). */
-  pushCategory?: 'lead'
+  /** Phone app extras for pushCategory 'lead' (Call / WhatsApp / Snooze):
+   *  the data those buttons need (leadId, phone, wa link). */
   pushData?: Record<string, unknown>
 }): Promise<{ id: string; user_id: string }[]> {
   const ids = Array.from(new Set(opts.userIds.filter((id): id is string => !!id)))
