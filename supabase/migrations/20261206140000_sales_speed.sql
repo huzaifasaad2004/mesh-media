@@ -179,7 +179,7 @@ CREATE POLICY "sales speed: ad creatives read" ON public.ad_creatives FOR SELECT
 
 -- 8. Every minute: re-ping / escalate waiting ad leads --------------------------
 -- Only calls the website when a lead is actually waiting (no traffic otherwise).
--- Needs a Vault secret named 'cron_secret' holding the same value as CRON_SECRET
+-- Needs a Vault secret named 'cron_secret' holding the same value as DB_CRON_SECRET
 -- in Vercel (Supabase → Project Settings → Vault). No secret is stored here.
 DO $outer$
 BEGIN
