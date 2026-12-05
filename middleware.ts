@@ -67,6 +67,10 @@ export async function middleware(request: NextRequest) {
     || request.nextUrl.pathname.startsWith('/api/cron/')
     // Portal sign-in link requests come from the login page, before any session exists.
     || request.nextUrl.pathname === '/api/auth/portal-link'
+    // Office TV: no staff login on the screen — its secret key (stored only as
+    // a hash, revocable) is checked by /api/tv itself on every refresh.
+    || request.nextUrl.pathname === '/tv'
+    || request.nextUrl.pathname === '/api/tv'
 
   // The mobile app has no cookies — it sends its Supabase session token as
   // `Authorization: Bearer` instead (see lib/supabase/server.ts). Verify it

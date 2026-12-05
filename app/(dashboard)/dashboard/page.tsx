@@ -11,6 +11,7 @@ import { getEffectivePermissions } from '@/lib/permissions'
 import { isAdmin } from '@/lib/roles'
 import DashboardBriefing from '@/components/cockpit/DashboardBriefing'
 import GoalRings from '@/components/cockpit/GoalRings'
+import CultureHomeCard from '@/components/culture/CultureHomeCard'
 
 const CAT_LABELS: Record<string, string> = {
   office: 'Office & Rent',
@@ -177,6 +178,7 @@ export default async function DashboardPage() {
       {/* Owner cockpit: morning briefing (managers+, self-hiding) and goal rings */}
       <DashboardBriefing />
       <GoalRings />
+      {role !== 'client' && <CultureHomeCard />}
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
