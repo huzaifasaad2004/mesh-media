@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireUser, requireTasksManage, serviceRole } from '@/lib/apiAuth'
+import { requireContentApprove, requireUser, requireTasksManage, serviceRole } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers, type NotificationAction } from '@/lib/notify'
 import { canSeeTask, taskAuditLabel } from '@/lib/taskVisibility'
+import { decideLeave } from '@/lib/leave'
+import { reviewContentItem } from '@/lib/contentReview'
 
 const allowed = new Set<NotificationAction>(['approve', 'reject', 'complete', 'reply'])
 
@@ -13,7 +15,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const action = body.action as NotificationAction
   if (!allowed.has(action)) return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
 
-  const db = serviceRole()
+  // Also used by the phone's notification buttons and the browser's push
+  // buttons: every branch re-checks that this person may still do it.
+  const db = serviceRole(auth.user.id)
   const { data: notification } = await db.from('notifications')
     .select('*').eq('id', params.id).eq('user_id', auth.user.id).single()
   if (!notification) return NextResponse.json({ error: 'Notification not found' }, { status: 404 })
@@ -37,7 +41,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       userIds: [data.requester], title: `Request ${status}: ${data.title}`,
       body: `Your ${data.type.replace('_', ' ')} request was ${status}.`, href: '/approvals', category: 'approval_request',
     })
-    return NextResponse.json({ success: true, message: `Request ${status}` })
+    await logActivity(auth.user, action === 'approve' ? 'approve' : 'reject', 'approval', data.id, data.title)
+    return NextResponse.json({ success: true, message: `${data.title} · ${status}` })
+  }
+
+  if (notification.entity_type === 'leave' && (action === 'approve' || action === 'reject')) {
+    const result = await decideLeave(db, { id: notification.entity_id, decision: action, user: auth.user, role: auth.role })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
+    return NextResponse.json({ success: true, message: result.message })
+  }
+
+  if (notification.entity_type === 'content' && (action === 'approve' || action === 'reject')) {
+    const allowed = await requireContentApprove()
+    if ('res' in allowed) return NextResponse.json({ error: 'You can’t sign off content' }, { status: 403 })
+    const result = await reviewContentItem(db, {
+      id: notification.entity_id, decision: action === 'approve' ? 'forward' : 'reject', user: auth.user,
+      baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin,
+    })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
+    return NextResponse.json({ success: true, message: action === 'approve' ? 'Sent to the client' : 'Sent back to the team' })
   }
 
   if (notification.entity_type === 'task') {

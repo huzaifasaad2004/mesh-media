@@ -19,8 +19,10 @@ const escapeHtml = (value: string) => value
  * the caller aren't readable under RLS). Returns the inserted rows
  * ({ id, user_id }) — the phone push carries each id so its buttons work.
  */
+export type PushCategory = 'approval' | 'task' | 'reply' | 'content'
+
 /** Which phone-notification buttons fit these actions (see lib/push.ts). */
-function pushCategory(actions: NotificationAction[] = []): 'approval' | 'task' | 'reply' | undefined {
+function pushCategory(actions: NotificationAction[] = []): PushCategory | undefined {
   if (actions.includes('approve') || actions.includes('reject')) return 'approval'
   if (actions.includes('complete')) return 'task'
   if (actions.includes('reply')) return 'reply'
@@ -33,9 +35,14 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   body?: string | null
   href?: string | null
   category: NotifyCategory
-  entityType?: 'approval' | 'task'
+  /** 'leave' / 'content' answer via POST /api/notifications/[id]/action too
+   *  (see 20261206120000_people_ops.sql for the allowed values). */
+  entityType?: 'approval' | 'task' | 'leave' | 'content'
   entityId?: string
   actions?: NotificationAction[]
+  /** Override the phone button set picked from `actions` — e.g. 'content'
+   *  shows "Send to client / Send back" instead of "Approve / Decline". */
+  pushCategory?: PushCategory
   /** false = in-app + phone only (no email) — for frequent FYI alerts. */
   email?: boolean
   /** false = caller sends its own phone push (e.g. chat, with nicer titles). */
@@ -54,7 +61,7 @@ export async function notifyUsers(db: SupabaseClient, opts: {
   // Phone (Mesh Media app) and browser push for every in-app notification.
   // With actions, the phone push carries the notification id + a category so
   // its buttons (Approve / Decline / Mark done) can answer it directly.
-  const category = opts.actions?.length ? pushCategory(opts.actions) : undefined
+  const category = opts.actions?.length ? (opts.pushCategory ?? pushCategory(opts.actions)) : undefined
   if (opts.push !== false) await sendBrowserPush(ids, {
     title: opts.title, body: opts.body ?? '', href: opts.href ?? '/dashboard', tag: opts.category,
     ...(category && rows.length ? {

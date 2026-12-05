@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireStaff, serviceRole } from '@/lib/apiAuth'
 import { activityPct, dubaiDayRange, TRACKER_VIEWERS } from '@/lib/tracker'
+import { attendanceFor } from '@/lib/attendance'
+import { getHolidays } from '@/lib/leave'
 
 /** Everyone's day at a glance (managers+): working now, hours, activity.
  *  Others get just themselves. ?date=YYYY-MM-DD */
@@ -26,11 +28,17 @@ export async function GET(req: NextRequest) {
     byUser.set(b.user_id, u)
   }
   const st = new Map((status ?? []).map((s) => [s.user_id, s]))
+  // Attendance (in / out / worked, incl. timer entries) and who's on leave.
+  const ids = (people ?? []).map((p) => p.id)
+  const [attendance, holidays] = await Promise.all([
+    ids.length ? attendanceFor(db, ids, day, day).catch(() => null) : Promise.resolve(null),
+    getHolidays(db, day, day).catch(() => []),
+  ])
   const now = Date.now()
   return NextResponse.json({
-    day, can_see_all: canSeeAll, me: auth.user.id, can_delete_any: ['owner', 'admin'].includes(auth.role),
+    day, holiday: holidays[0]?.name ?? null, can_see_all: canSeeAll, me: auth.user.id, can_delete_any: ['owner', 'admin'].includes(auth.role),
     people: (people ?? []).map((p) => {
-      const u = byUser.get(p.id); const s = st.get(p.id)
+      const u = byUser.get(p.id); const s = st.get(p.id); const a = attendance?.get(p.id)?.get(day)
       const online = !!s && now - Date.parse(s.last_seen_at) < 3 * 60_000
       return {
         id: p.id, name: p.full_name || p.email, avatar_url: p.avatar_url, role: p.role,
@@ -38,6 +46,8 @@ export async function GET(req: NextRequest) {
         first_block: u?.first ?? null, last_block: u?.last ?? null,
         working_now: online && !!s?.tracking, tracker_online: online, has_tracker: !!s,
         last_seen_at: s?.last_seen_at ?? null, screen_permission: s?.screen_permission ?? null, platform: s?.platform ?? null,
+        on_leave: a?.leave ?? null,
+        attendance: a ? { first_in: a.first_in, last_out: a.last_out, worked_seconds: a.worked_seconds, running: a.running } : null,
       }
     }),
   })

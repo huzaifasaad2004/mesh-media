@@ -9,7 +9,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const auth = await requirePayrollWrite()
   if ('res' in auth) return auth.res
   const { user } = auth
-  const db = serviceRole()
+  const db = serviceRole(user.id)
 
   const b = await req.json().catch(() => ({}))
   const { data: salary, error: salaryErr } = await db

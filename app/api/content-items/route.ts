@@ -3,6 +3,8 @@ import { requireStaff, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { MANAGERS } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { notifyUsers } from '@/lib/notify'
+import { hasPermission } from '@/lib/permissions'
+import { isAdmin } from '@/lib/roles'
 
 // RLS-scoped: managers+ see everything; a member sees their own submissions
 // plus items for clients they're assigned to.
@@ -60,12 +62,16 @@ export async function POST(req: NextRequest) {
   await logActivity(auth.user, 'create', 'content_item', data.id, `${title} · ${data.client?.company_name ?? ''}`)
 
   // Notify the chosen manager directly — never the client at this stage.
+  // With content.approve they can also answer from the notification itself
+  // (Send to client / Send back); the action endpoint re-checks it.
+  const canApprove = isAdmin(managerProfile.role) || await hasPermission(db, managerProfile.id, managerProfile.role, 'content.approve')
   await notifyUsers(db, {
     userIds: [managerProfile.id],
     title: 'Content pending your review',
     body: `${title} · ${data.client?.company_name ?? ''}`,
     href: '/content',
     category: 'content_review',
+    ...(canApprove ? { entityType: 'content' as const, entityId: data.id, actions: ['approve' as const, 'reject' as const], pushCategory: 'content' as const } : {}),
   })
 
   return NextResponse.json(data)

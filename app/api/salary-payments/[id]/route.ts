@@ -14,7 +14,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (b.notes !== undefined) patch.notes = b.notes || null
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
-  const db = serviceRole()
+  const db = serviceRole(auth.user.id)
   const { data, error } = await db.from('salary_payments').update(patch).eq('id', params.id).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 

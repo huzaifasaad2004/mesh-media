@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
-import { Plus, Check, X, Loader2, CalendarDays, Receipt, FileQuestion } from 'lucide-react'
+import Link from 'next/link'
+import { Plus, Check, X, Loader2, CalendarDays, Receipt, FileQuestion, ArrowRight } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import { formatDate, formatCurrency } from '@/lib/utils'
 
@@ -26,15 +27,20 @@ export default function ApprovalsPage() {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [filter, setFilter] = useState('pending')
+  const [leavePending, setLeavePending] = useState(0)
 
-  const [form, setForm] = useState({ type: 'time_off', title: '', details: '', amount: '', start_date: '', end_date: '' })
+  const [form, setForm] = useState({ type: 'expense', title: '', details: '', amount: '', start_date: '', end_date: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
-    const [aRes, meRes] = await Promise.all([fetch('/api/approvals'), fetch('/api/profiles/me')])
+    const [aRes, meRes, leaveRes] = await Promise.all([fetch('/api/approvals'), fetch('/api/profiles/me'), fetch('/api/leave').catch(() => null)])
     const a = await aRes.json()
     setItems(Array.isArray(a) ? a : [])
+    try {
+      const l = leaveRes?.ok ? await leaveRes.json() : null
+      setLeavePending(Array.isArray(l?.team_pending) ? l.team_pending.length : 0)
+    } catch { /* leave tables not migrated yet */ }
     try {
       const me = await meRes.json()
       setCanDecide(['owner', 'admin', 'manager'].includes(me?.role))
@@ -54,7 +60,7 @@ export default function ApprovalsPage() {
     setSaving(false)
     if (!res.ok) { setError(d.error ?? 'Failed'); return }
     setOpen(false)
-    setForm({ type: 'time_off', title: '', details: '', amount: '', start_date: '', end_date: '' })
+    setForm({ type: 'expense', title: '', details: '', amount: '', start_date: '', end_date: '' })
     load()
   }
 
@@ -80,6 +86,14 @@ export default function ApprovalsPage() {
           <Plus className="w-4 h-4" /> New Request
         </button>
       </div>
+
+      {leavePending > 0 && (
+        <Link href="/leave?tab=requests" className="card px-4 py-3 mb-4 flex items-center gap-3 hover:bg-paper-50 transition-colors">
+          <CalendarDays className="w-4 h-4 text-brand-600 flex-shrink-0" />
+          <span className="flex-1 text-sm text-ink"><strong>{leavePending}</strong> leave request{leavePending === 1 ? '' : 's'} waiting for a decision</span>
+          <ArrowRight className="w-4 h-4 text-taupe-500" />
+        </Link>
+      )}
 
       <div className="flex gap-2 mb-6 flex-wrap">
         {['pending', 'approved', 'rejected', 'all'].map(s => (
@@ -141,7 +155,7 @@ export default function ApprovalsPage() {
         <div className="card px-6 py-16 text-center">
           <CalendarDays className="w-10 h-10 mx-auto mb-3 text-sand-400" />
           <p className="font-semibold text-ink mb-1" style={{ fontFamily: 'var(--font-cormorant), Georgia, serif', fontSize: 20 }}>No {filter === 'all' ? '' : filter} requests</p>
-          <p className="text-sm text-taupe-600">Submit a time-off or expense request for approval.</p>
+          <p className="text-sm text-taupe-600">Submit an expense or other request for approval. Time off lives on the <Link href="/leave" className="underline">Leave</Link> page.</p>
         </div>
       )}
 
@@ -150,11 +164,18 @@ export default function ApprovalsPage() {
           <div>
             <label className={labelClass}>Type</label>
             <select className={inputClass} value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
-              <option value="time_off">Time off / leave</option>
               <option value="expense">Expense reimbursement</option>
+              <option value="time_off">Time off / leave</option>
               <option value="other">Other</option>
             </select>
           </div>
+          {form.type === 'time_off' ? (
+            <div className="rounded-xl bg-paper-100 px-4 py-4">
+              <p className="text-sm text-ink font-medium">Leave has its own page now</p>
+              <p className="text-sm text-taupe-600 mt-1">See your balance, pick half days and check who else is off before you ask.</p>
+              <Link href="/leave?new=1" className="btn-primary btn-sm mt-3 inline-flex"><CalendarDays className="w-3.5 h-3.5" /> Request leave</Link>
+            </div>
+          ) : (<>
           <div>
             <label className={labelClass}>Title *</label>
             <input className={inputClass} value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} required placeholder={form.type === 'time_off' ? 'e.g. Annual leave' : 'e.g. Client lunch'} />
@@ -185,6 +206,7 @@ export default function ApprovalsPage() {
           <button type="submit" className="btn-primary w-full justify-center" disabled={saving}>
             {saving ? 'Submitting…' : 'Submit request'}
           </button>
+          </>)}
         </form>
       </Modal>
     </div>

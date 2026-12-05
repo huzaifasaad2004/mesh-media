@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePayrollRead, requirePayrollWrite, serviceRole } from '@/lib/apiAuth'
+import { logActivity } from '@/lib/activityLog'
 
 // Full list requires payroll.read (or owner/admin) — this used to have NO
 // auth check at all and leaked every employee's salary to anyone with a
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   const b = await req.json()
   if (!b.profile_id || !b.amount) return NextResponse.json({ error: 'Team member and amount are required' }, { status: 400 })
 
-  const { data, error } = await serviceRole().from('salaries').insert({
+  const { data, error } = await serviceRole(auth.user.id).from('salaries').insert({
     profile_id: b.profile_id,
     amount: Number(b.amount),
     currency: b.currency || 'AED',
@@ -32,5 +33,6 @@ export async function POST(req: NextRequest) {
     notes: b.notes || null,
   }).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  await logActivity(auth.user, 'create', 'salary', data.id, `${data.currency} ${data.amount} / ${data.pay_period}`)
   return NextResponse.json(data)
 }

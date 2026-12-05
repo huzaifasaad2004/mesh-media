@@ -11,7 +11,9 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
 
   const db = admin()
-  const { data: profile } = await db.from('profiles').select('id, full_name, email, role, avatar_url, archived_at').eq('id', user.id).single()
+  let { data: profile, error: profileError } = await db.from('profiles').select('id, full_name, email, role, avatar_url, archived_at, phone').eq('id', user.id).single()
+  // Before the people-ops migration there's no phone column.
+  if (profileError?.code === '42703') ({ data: profile } = await db.from('profiles').select('id, full_name, email, role, avatar_url, archived_at').eq('id', user.id).single() as any)
   if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
   if (profile.archived_at) return NextResponse.json({ error: 'This team account has been archived' }, { status: 403 })
 
@@ -23,19 +25,25 @@ const MAX_AVATAR_BYTES = 3 * 1024 * 1024 // 3MB
 const ALLOWED_MIME: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 
 // Self-service profile update — any authenticated person (staff or client) may
-// change their own name/avatar. Body: { full_name?, avatar_base64?, avatar_mime? }
+// change their own name/avatar/phone. Body: { full_name?, phone?, avatar_base64?, avatar_mime? }
 export async function PUT(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
 
-  const { full_name, avatar_base64, avatar_mime } = await req.json()
+  const { full_name, phone, avatar_base64, avatar_mime } = await req.json()
   const db = admin()
   const patch: Record<string, unknown> = {}
 
   if (typeof full_name === 'string') {
     if (!full_name.trim()) return NextResponse.json({ error: 'Name cannot be empty' }, { status: 400 })
     patch.full_name = full_name.trim()
+  }
+
+  if (typeof phone === 'string') {
+    const clean = phone.trim()
+    if (clean && !/^\+?[0-9 ()-]{6,25}$/.test(clean)) return NextResponse.json({ error: 'Enter a valid phone number' }, { status: 400 })
+    patch.phone = clean || null
   }
 
   if (avatar_base64) {
@@ -56,5 +64,5 @@ export async function PUT(req: NextRequest) {
 
   const { data, error } = await db.from('profiles').update(patch).eq('id', user.id).select('id, full_name, email, role, avatar_url').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-  return NextResponse.json(data)
+  return NextResponse.json({ ...data, ...('phone' in patch ? { phone: patch.phone } : {}) })
 }

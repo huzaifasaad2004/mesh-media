@@ -13,14 +13,19 @@ const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 })
 
 export default function ProfileEditor({
-  fullName, email, avatarUrl, onSaved,
+  fullName, email, avatarUrl, phone: phoneProp, onSaved,
 }: {
   fullName: string | null
   email: string | null
   avatarUrl: string | null
-  onSaved: (patch: { full_name?: string; avatar_url?: string }) => void
+  /** Pass (even null) to show the phone field — staff profiles only. */
+  phone?: string | null
+  onSaved: (patch: { full_name?: string; avatar_url?: string; phone?: string | null }) => void
 }) {
   const [name, setName] = useState(fullName ?? '')
+  const [phone, setPhone] = useState(phoneProp ?? '')
+  const [savedPhone, setSavedPhone] = useState(phoneProp ?? '')
+  const [savingPhone, setSavingPhone] = useState(false)
   const [avatar, setAvatar] = useState(avatarUrl)
   const [savingName, setSavingName] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
@@ -37,6 +42,17 @@ export default function ProfileEditor({
     setSavingName(false)
     if (res.ok) { toast.success('Name updated'); onSaved({ full_name: d.full_name }) }
     else toast.error(d.error ?? 'Failed to update name')
+  }
+
+  const savePhone = async () => {
+    setSavingPhone(true)
+    const res = await fetch('/api/profiles/me', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: phone.trim() }),
+    })
+    const d = await res.json()
+    setSavingPhone(false)
+    if (res.ok) { toast.success(d.phone ? 'Phone number saved' : 'Phone number removed'); setSavedPhone(d.phone ?? ''); onSaved({ phone: d.phone ?? null }) }
+    else toast.error(d.error ?? 'Failed to save phone number')
   }
 
   const uploadAvatar = async (file: File) => {
@@ -98,6 +114,24 @@ export default function ProfileEditor({
           </button>
         </div>
       </div>
+
+      {phoneProp !== undefined && (
+        <div>
+          <label className="block text-sm font-medium text-taupe-700 mb-1" htmlFor="profile-phone">Mobile number <span className="text-taupe-500 font-normal">(optional)</span></label>
+          <div className="flex gap-2">
+            <input
+              id="profile-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+971 50 123 4567"
+              className="flex-1 border border-sand-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <button onClick={savePhone} disabled={savingPhone || phone.trim() === savedPhone} className="btn-primary btn-sm">
+              {savingPhone ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Save'}
+            </button>
+          </div>
+          <p className="text-xs text-taupe-500 mt-1">Only the team sees it — handy when someone needs you urgently.</p>
+        </div>
+      )}
 
       <div>
         <label className="block text-sm font-medium text-taupe-700 mb-1">Email</label>

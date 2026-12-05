@@ -9,6 +9,7 @@ import Pagination from '@/components/ui/Pagination'
 import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate } from '@/lib/utils'
+import { HistoryButton } from '@/components/RecordHistory'
 
 const PAGE_SIZE = 10
 
@@ -163,6 +164,7 @@ export default function ExpensesPage() {
                   <td className="px-5 py-3 text-gray-400 text-xs">{formatDate(exp.date)}</td>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-1 justify-end">
+                      <HistoryButton variant="icon" table="expenses" id={exp.id} label={exp.description} />
                       <button onClick={() => { setEditing(exp); setShowModal(true) }}
                         className="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-brand-600 hover:bg-brand-50 transition-colors">
                         <Pencil className="w-3.5 h-3.5" />

@@ -6,6 +6,7 @@ import ManageAccess from '@/components/team/ManageAccess'
 import ManagePassword from '@/components/team/ManagePassword'
 import ViewAsButton from '@/components/ViewAsButton'
 import ManageMember from '@/components/team/ManageMember'
+import NewStarters from '@/components/team/NewStarters'
 
 const roleColors: Record<string, string> = {
   owner:   'bg-brand-600 text-paper-100',
@@ -47,6 +48,8 @@ export default async function TeamPage() {
         </div>
         {canAdminTeam && <InviteMember />}
       </div>
+
+      {['owner', 'admin', 'manager'].includes(me?.role ?? '') && <NewStarters />}
 
       {/* Role overview */}
       <div className="flex gap-3 mb-6 flex-wrap">
