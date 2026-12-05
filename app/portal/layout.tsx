@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import PortalHeader from '@/components/portal/PortalHeader'
 import { getImpersonationInfo } from '@/lib/impersonation'
 import ImpersonationBanner from '@/components/ImpersonationBanner'
+import PortalNav from '@/components/portal/PortalNav'
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const supabase = createClient()
@@ -21,12 +22,15 @@ export default async function PortalLayout({ children }: { children: React.React
 
   // Portal can be suspended per-client without deleting the invite/login.
   // Degrades gracefully if phase18_portal_access.sql hasn't been applied yet.
+  // `*` (not named columns) so a not-yet-applied migration can never make
+  // this lookup fail and silently skip the paused-portal check.
   const { data: mapping } = await supabase
     .from('client_contacts')
-    .select('client:clients(portal_enabled)')
+    .select('client:clients(*)')
     .eq('user_id', user.id)
+    .limit(1)
     .maybeSingle()
-  const clientRecord = mapping?.client as unknown as { portal_enabled?: boolean } | null
+  const clientRecord = mapping?.client as unknown as { portal_enabled?: boolean; portal_show_ad_results?: boolean } | null
   const impersonation = getImpersonationInfo()
 
   if (clientRecord && clientRecord.portal_enabled === false) {
@@ -44,8 +48,9 @@ export default async function PortalLayout({ children }: { children: React.React
   return (
     <div className={`min-h-screen bg-paper-0 ${impersonation ? 'pt-9' : ''}`}>
       {impersonation && <ImpersonationBanner targetEmail={impersonation.target_email} />}
-      <PortalHeader name={profile?.full_name ?? user.email ?? 'Client'} avatarUrl={profile?.avatar_url} profileHref="/portal/profile" />
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+      <PortalHeader name={profile?.full_name ?? user.email ?? 'Client'} avatarUrl={profile?.avatar_url} profileHref="/portal/profile" width="max-w-5xl" />
+      <PortalNav showResults={clientRecord?.portal_show_ad_results !== false} />
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
         {children}
       </main>
     </div>

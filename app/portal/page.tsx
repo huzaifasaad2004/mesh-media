@@ -7,6 +7,9 @@ import { FileText, FolderOpen, FileSignature, FileBarChart, ImageUp, ExternalLin
 import PortalQuoteActions from '@/components/portal/PortalQuoteActions'
 import PortalContentActions from '@/components/portal/PortalContentActions'
 import PortalRequests from '@/components/portal/PortalRequests'
+import PackageTrackerView from '@/components/portal/PackageTrackerView'
+import AdResultsView from '@/components/portal/AdResultsView'
+import PayNowButton from '@/components/portal/PayNowButton'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +21,7 @@ export default async function PortalPage() {
   const reportStart = new Date(); reportStart.setDate(reportStart.getDate() - 29)
   const [{ data: clients }, { data: projects }, { data: invoices }, { data: quotations }, { data: files }, { data: documents }, { data: reports }, { data: contentItems }, { data: campaignMetrics }] =
     await Promise.all([
-      supabase.from('clients').select('id, company_name'),
+      supabase.from('clients').select('*'),
       supabase.from('projects').select('*').order('created_at', { ascending: false }),
       supabase.from('invoices').select('*').order('issue_date', { ascending: false }).limit(10),
       supabase.from('quotations').select('*').order('issue_date', { ascending: false }).limit(10),
@@ -56,11 +59,11 @@ export default async function PortalPage() {
   const signedDocuments = (documents ?? []).filter((d: any) => d.status === 'signed')
 
   const companyName = clients?.[0]?.company_name ?? user?.email ?? 'there'
+  const showResults = (clients?.[0] as { portal_show_ad_results?: boolean } | undefined)?.portal_show_ad_results !== false
   const openInvoices = (invoices ?? []).filter(i => ['sent', 'overdue', 'partially_paid'].includes(i.status))
   // Show quotes needing a decision, plus recently decided ones
   const portalQuotes = (quotations ?? []).filter(q => ['sent', 'draft', 'accepted', 'declined'].includes(q.status))
   const pendingQuotes = portalQuotes.filter(q => ['sent', 'draft'].includes(q.status))
-  const campaign = (campaignMetrics ?? []).reduce((a: any, row: any) => ({ impressions: a.impressions + Number(row.impressions ?? 0), clicks: a.clicks + Number(row.clicks ?? 0), leads: a.leads + Number(row.leads ?? 0), conversions: a.conversions + Number(row.conversions ?? 0), spend: a.spend + Number(row.spend ?? 0) }), { impressions: 0, clicks: 0, leads: 0, conversions: 0, spend: 0 })
 
   return (
     <div>
@@ -71,13 +74,20 @@ export default async function PortalPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-        {campaignMetrics && campaignMetrics.length > 0 && <div className="card p-5 md:col-span-2">
-          <h2 className="text-lg font-semibold flex items-center gap-2" style={{ fontFamily: 'var(--font-cormorant), Georgia, serif' }}><BarChart3 className="w-5 h-5 text-brand-600"/>Campaign performance</h2>
-          <p className="text-xs text-taupe-500 mt-1 mb-4">Combined results from the last 30 days</p>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
-            <div><p className="text-taupe-500">Spend</p><b>{formatCurrency(campaign.spend)}</b></div><div><p className="text-taupe-500">Impressions</p><b>{campaign.impressions.toLocaleString()}</b></div><div><p className="text-taupe-500">Clicks</p><b>{campaign.clicks.toLocaleString()}</b></div><div><p className="text-taupe-500">Leads</p><b>{campaign.leads.toLocaleString()}</b></div><div><p className="text-taupe-500">Conversions</p><b>{campaign.conversions.toLocaleString()}</b></div>
+        {/* This month's package — hidden until a package is set up or something is delivered */}
+        <div className="md:col-span-2 space-y-2">
+          <PackageTrackerView endpoint="/api/portal/package" variant="summary" hideWhenEmpty />
+        </div>
+
+        {/* Paid ads this month (the agency can hide this per client) */}
+        {showResults && campaignMetrics && campaignMetrics.length > 0 && (
+          <div className="md:col-span-2 space-y-2">
+            <AdResultsView endpoint="/api/portal/ad-results" variant="summary" />
+            <Link href="/portal/results" className="inline-flex items-center gap-1 text-sm text-brand-600 hover:underline px-1">
+              <BarChart3 className="w-4 h-4" /> See full results
+            </Link>
           </div>
-        </div>}
+        )}
 
         {/* Projects */}
         <div className="card p-5">
@@ -128,7 +138,7 @@ export default async function PortalPage() {
         <div className="card p-5 md:col-span-2">
           <div className="flex items-baseline justify-between mb-4">
             <h2 className="text-lg font-semibold" style={{ fontFamily: 'var(--font-cormorant), Georgia, serif' }}>Invoices</h2>
-            <span className="text-xs text-taupe-500">{openInvoices.length} open</span>
+            <Link href="/portal/billing" className="text-xs text-brand-600 hover:underline">{openInvoices.length} open · Billing &amp; receipts</Link>
           </div>
           {invoices && invoices.length > 0 ? (
             <div className="divide-y divide-paper-200">
@@ -143,7 +153,10 @@ export default async function PortalPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className={`badge ${statusColor(inv.status)}`}>{statusLabel(inv.status)}</span>
+                    <span className={`badge ${statusColor(inv.status)} hidden sm:inline-flex`}>{statusLabel(inv.status)}</span>
+                    {['sent', 'overdue', 'partially_paid'].includes(inv.status) && Number(inv.total) - Number(inv.amount_paid ?? 0) > 0 && (
+                      <PayNowButton invoiceId={inv.id} label="Pay" />
+                    )}
                     <a href={`/invoice/${inv.id}`} target="_blank" rel="noopener noreferrer"
                       className="w-7 h-7 flex items-center justify-center rounded text-taupe-500 hover:text-brand-600 hover:bg-brand-50 transition-colors" title="View invoice">
                       <FileText className="w-3.5 h-3.5" />
@@ -207,11 +220,9 @@ export default async function PortalPage() {
                       <p className="text-sm font-medium text-ink">{c.title}</p>
                       {c.description && <p className="text-xs text-taupe-600 mt-0.5">{c.description}</p>}
                     </div>
-                    {c.file_url && (
-                      <a href={c.file_url} target="_blank" rel="noopener noreferrer" className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1 flex-shrink-0">
-                        <ExternalLink className="w-3 h-3" /> View
-                      </a>
-                    )}
+                    <Link href={`/portal/content/${c.id}`} className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1 flex-shrink-0">
+                      <ExternalLink className="w-3 h-3" /> Open &amp; comment
+                    </Link>
                   </div>
                   <PortalContentActions itemId={c.id} itemStatus={c.status} />
                 </div>
