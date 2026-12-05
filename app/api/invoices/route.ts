@@ -3,6 +3,7 @@ import { requireFinanceRead, requireFinanceWrite, serviceRole, stripProtected } 
 import { logActivity } from '@/lib/activityLog'
 import { computeTotals } from '@/lib/documentTotals'
 import { sendPaymentReceiptBestEffort } from '@/lib/paymentReceipt'
+import { applyReferralCreditsBestEffort } from '@/lib/referrals'
 
 export async function GET() {
   const auth = await requireFinanceRead()
@@ -47,5 +48,10 @@ export async function POST(req: NextRequest) {
   }
   await logActivity(auth.user, 'create', 'invoice', invoice.id, invoice.invoice_number)
   if (invoice.status === 'paid') await sendPaymentReceiptBestEffort(serviceRole(), invoice.id)
+  // Earned referral credits come off the client's next invoice (lib/referrals.ts).
+  if ((invoice.status === 'draft' || invoice.status === 'sent') && await applyReferralCreditsBestEffort(serviceRole(auth.user.id), invoice.id) > 0) {
+    const { data: updated } = await serviceRole().from('invoices').select().eq('id', invoice.id).single()
+    if (updated) return NextResponse.json(updated)
+  }
   return NextResponse.json(invoice)
 }

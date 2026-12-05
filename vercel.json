@@ -63,6 +63,14 @@
     {
       "path": "/api/cron/competitor-watch",
       "schedule": "0 4 * * 1"
+    },
+    {
+      "path": "/api/cron/client-health",
+      "schedule": "45 3 * * *"
+    },
+    {
+      "path": "/api/cron/growth",
+      "schedule": "15 6 * * *"
     }
   ]
 }

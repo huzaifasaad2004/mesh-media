@@ -31,5 +31,8 @@ export function navVisible(role: string | null | undefined, href: string, permis
   // Owner cockpit: briefing for managers, profit needs finance, goals for all staff.
   if (href === '/briefing') return role === 'manager'
   if (href === '/profit') return has('finance.read')
+  // Money & growth: hire simulator shows the payroll total; referrals = CRM or finance.
+  if (href === '/hire') return has('payroll.read')
+  if (href === '/referrals') return has('leads.read') || has('leads.write') || has('finance.read')
   return isStaff(role)
 }

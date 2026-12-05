@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Plus, Trash2, ChevronDown, ChevronUp, Sparkles, Loader2 } from 'lucide-react'
 import { DEFAULT_TERMS, DEFAULT_QUOTE_NOTES } from '@/lib/company'
+import SmartPricingPanel from '@/components/growth/SmartPricingPanel'
 
 const inputClass = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent'
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1'
@@ -208,6 +209,8 @@ export default function QuotationForm({ onSuccess, clients, initialData }: Quota
             </div>
           ))}
         </div>
+        <SmartPricingPanel items={items} quoteId={initialData?.id as string | undefined}
+          onApply={(idx, price) => setItems(p => p.map((item, i) => i === idx ? { ...item, unit_price: price } : item))} />
         {/* Discount + VAT + totals breakdown */}
         <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
           <div className="flex justify-end">

@@ -14,7 +14,7 @@ import {
   LayoutDashboard, Users, CheckSquare, FolderOpen,
   FileText, DollarSign, UserCog, LogOut, Settings, FolderKanban, Inbox, Clock, CheckCircle2, Wallet,
   Menu, X, Search, FileSignature, ImageUp, HardHat, Filter, Newspaper, BookOpen, Video, MessageCircle, BarChart3, FlaskConical, Monitor, Megaphone,
-  Sunrise, Target, PieChart, CalendarDays, Clapperboard
+  Sunrise, Target, PieChart, CalendarDays, Clapperboard, Gift, UserPlus
 } from 'lucide-react'
 
 const openCommandPalette = () => window.dispatchEvent(new Event('mm:open-command-palette'))
@@ -25,6 +25,7 @@ const navItems = [
   { href: '/goals',      label: 'Goals',       icon: Target },
   { href: '/crm',        label: 'CRM',         icon: Filter },
   { href: '/clients',    label: 'Clients',     icon: Users },
+  { href: '/referrals',  label: 'Referrals',   icon: Gift },
   { href: '/projects',   label: 'Projects',    icon: FolderKanban },
   { href: '/campaign-reporting', label: 'Campaign Reports', icon: BarChart3 },
   { href: '/ads',        label: 'Ads',         icon: Megaphone },
@@ -47,6 +48,7 @@ const navItems = [
   { href: '/documents',  label: 'Documents',   icon: FileSignature },
   { href: '/finance',    label: 'Finance',     icon: DollarSign },
   { href: '/profit',     label: 'Profit',      icon: PieChart },
+  { href: '/hire',       label: 'Hire planner', icon: UserPlus },
   { href: '/contractors', label: 'Contractors', icon: HardHat },
   { href: '/team',       label: 'Team',        icon: UserCog },
   { href: '/settings',   label: 'Settings',    icon: Settings },

@@ -11,6 +11,7 @@ import { notifyUsers } from '@/lib/notify'
 import { salesInsights, salesInsightsDeclaration } from '@/lib/ai/salesInsights'
 // ── Content engine tools (Content Studio) — own block, see lib/ai/contentEngineTools.ts ──
 import { CONTENT_ENGINE_STATUS, CONTENT_ENGINE_TOOLS, contentEngineDeclarations, runContentEngineTool } from '@/lib/ai/contentEngineTools'
+import { clientHealthTool, clientHealthDeclaration } from '@/lib/ai/growthTools'
 
 export interface ToolContext {
   /** RLS-scoped client, authenticated as the caller — every read tool uses
@@ -360,6 +361,8 @@ export const toolDeclarations = [
   salesInsightsDeclaration,
   // ── Content engine (footage, what's working, seasons, competitors) ──
   ...contentEngineDeclarations,
+  // ── Money & growth (lib/ai/growthTools.ts) ──
+  clientHealthDeclaration,
   // ── Utilities ──
   {
     name: 'calculate',
@@ -503,6 +506,7 @@ export const TOOL_STATUS: Record<string, string> = {
   leads_pipeline: 'Reading the pipeline…',
   search_leads: 'Searching leads…',
   ads_and_sales_insights: 'Checking ads and lead quality…',
+  client_health: 'Checking client health…',
   calculate: 'Calculating…',
   convert_currency: 'Converting currency…',
   app_guide: 'Finding the right page…',
@@ -1133,6 +1137,7 @@ async function run(name: string, args: any, ctx: ToolContext): Promise<any> {
     }
 
     case 'ads_and_sales_insights': return salesInsights(ctx, args)
+    case 'client_health': return clientHealthTool(ctx, args)
 
     // ── Content engine (read-only, RLS via ctx.db) ────────────
     case 'find_footage':

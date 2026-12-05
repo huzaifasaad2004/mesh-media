@@ -1,3 +1,5 @@
+// The fuller daily score (approvals, payments, delivery pace, campaign trend,
+// engagement, tone) lives in lib/clientHealth.ts and reuses these levels.
 export type ChurnLevel = 'healthy' | 'watch' | 'at_risk' | 'critical'
 
 export interface ChurnInput {

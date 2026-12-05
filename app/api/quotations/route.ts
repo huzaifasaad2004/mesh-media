@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireFinanceRead, requireFinanceWrite, serviceRole, stripProtected } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { computeTotals } from '@/lib/documentTotals'
+import { runQuoteOnboarding } from '@/lib/quoteOnboarding'
 
 export async function GET() {
   const auth = await requireFinanceRead()
@@ -42,5 +43,9 @@ export async function POST(req: NextRequest) {
     )
   }
   await logActivity(auth.user, 'create', 'quotation', quote.id, quote.quote_number)
+  if (quote.status === 'accepted') {
+    await runQuoteOnboarding(serviceRole(auth.user.id), quote.id, { trigger: 'staff', actorId: auth.user.id, baseUrl: process.env.NEXT_PUBLIC_APP_URL ?? req.nextUrl.origin })
+      .catch((e) => console.error('quote onboarding failed', e))
+  }
   return NextResponse.json(quote)
 }
