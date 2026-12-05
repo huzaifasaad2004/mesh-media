@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import { Plus, FolderKanban } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
+import EmptyState from '@/components/ui/EmptyState'
 import ProjectForm from '@/components/forms/ProjectForm'
 import { statusColor, statusLabel, formatDate } from '@/lib/utils'
 
@@ -104,13 +105,13 @@ export default function ProjectsPage() {
           })}
         </div>
       ) : (
-        <div className="card px-6 py-16 text-center">
-          <FolderKanban className="w-10 h-10 mx-auto mb-3 text-sand-400" />
-          <p className="font-semibold text-ink mb-1" style={{ fontFamily: 'var(--font-cormorant), Georgia, serif', fontSize: 20 }}>No projects yet</p>
-          <p className="text-sm text-taupe-600 mb-4">Projects link your clients, tasks, invoices and files together.</p>
-          <button className="btn-primary inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}>
-            <Plus className="w-4 h-4" /> Create your first project
-          </button>
+        <div className="card">
+          <EmptyState
+            icon={FolderKanban}
+            title="No projects yet"
+            helper="Projects link your clients, tasks, invoices and files together."
+            action={<button className="btn-primary inline-flex" onClick={() => { setEditing(null); setShowModal(true) }}><Plus className="w-4 h-4" /> Create your first project</button>}
+          />
         </div>
       )}
 

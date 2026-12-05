@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { Upload, ExternalLink, FolderOpen, FileText, Image as ImageIcon, Film, Table2, Download, Trash2, Loader2, History, RefreshCw } from 'lucide-react'
 import { MAX_DIRECT_UPLOAD_BYTES, MAX_DIRECT_UPLOAD_LABEL } from '@/lib/uploadLimits'
 import Modal from '@/components/ui/Modal'
+import EmptyState from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatDate } from '@/lib/utils'
 
@@ -399,10 +400,13 @@ export default function FilesPage() {
           ))}
         </div>
       ) : (
-        <div className="card p-16 text-center">
-          <FolderOpen className="w-12 h-12 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 text-sm">No files uploaded yet</p>
-          <p className="text-gray-300 text-xs mt-1">Upload files and assign them to clients</p>
+        <div className="card">
+          <EmptyState
+            icon={FolderOpen}
+            title="No files yet"
+            helper="Upload a file or link a Drive file, and attach it to a client."
+            action={<button className="btn-primary inline-flex" onClick={() => setShowModal(true)}><Upload className="w-4 h-4" /> Upload a file</button>}
+          />
         </div>
       )}
 

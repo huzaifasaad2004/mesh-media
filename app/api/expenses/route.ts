@@ -22,7 +22,16 @@ export async function POST(req: NextRequest) {
   const { source: _s, source_key: _k, salary_id: _sid, salary_payment_id: _pid, ...body } = stripProtected(await req.json())
   // Record who added it (stripProtected removes any client-supplied value).
   // Automatic-expense columns are only ever set by the server jobs.
-  const { data, error } = await serviceRole().from('expenses').insert({ ...body, created_by: auth.user.id }).select().single()
+  const row: Record<string, any> = { ...body, created_by: auth.user.id }
+  let { data, error } = await serviceRole().from('expenses').insert(row).select().single()
+  // Before the speed-polish migration there are no vendor / vat_amount
+  // columns: save without them and keep them readable in the notes.
+  if (error && (error.code === 'PGRST204' || error.code === '42703') && ('vendor' in row || 'vat_amount' in row)) {
+    const { vendor, vat_amount, ...rest } = row
+    const extra = [vendor ? `Vendor: ${vendor}` : null, vat_amount != null && vat_amount !== '' ? `VAT: AED ${Number(vat_amount).toFixed(2)}` : null].filter(Boolean)
+    const receipt_notes = [rest.receipt_notes, ...extra].filter(Boolean).join('\n') || null
+    ;({ data, error } = await serviceRole().from('expenses').insert({ ...rest, receipt_notes }).select().single())
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   await logActivity(auth.user, 'create', 'expense', data.id, data.description)
   return NextResponse.json(data)
