@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import { PDFDocument } from 'pdf-lib'
 import { requireDocumentsWrite, serviceRole } from '@/lib/apiAuth'
 import { renderLetterheadPdf } from '@/lib/pdf/LetterheadPdf'
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const path = `${studioDoc.client_id || 'unlinked'}/studio-${studioDoc.id}-${Date.now()}.pdf`
   const { error: uploadError } = await db.storage.from(SIGNABLE_BUCKET).upload(path, Buffer.from(pdf), { contentType: 'application/pdf', upsert: false })
   if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 400 })
-  const { data: publicUrl } = db.storage.from(SIGNABLE_BUCKET).getPublicUrl(path)
+  const publicUrl = { publicUrl: protectedFileUrl('signable-documents', path) }
 
   const { data: document, error: docError } = await db.from('signable_documents').insert({
     client_id: studioDoc.client_id || null,

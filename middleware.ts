@@ -75,6 +75,9 @@ export async function middleware(request: NextRequest) {
     // a hash, revocable) is checked by /api/tv itself on every refresh.
     || request.nextUrl.pathname === '/tv'
     || request.nextUrl.pathname === '/api/tv'
+    // Private-file gatekeeper: checks a signer/contractor ?token= or the
+    // caller's own session itself (see app/api/storage/[bucket]/[...path]).
+    || request.nextUrl.pathname.startsWith('/api/storage/')
 
   // The mobile app has no cookies — it sends its Supabase session token as
   // `Authorization: Bearer` instead (see lib/supabase/server.ts). Verify it

@@ -280,7 +280,7 @@ function LegacySignerView({ doc, me, isStaff, backHref, onSigned }: {
         </div>
 
         <div className="card overflow-hidden mb-5 relative" style={{ height: 600 }}>
-          <iframe src={doc.file_url} title={doc.title} className="w-full h-full border-0" />
+          <iframe src={documentFileHref(id)} title={doc.title} className="w-full h-full border-0" />
           <div className="absolute left-0 right-0 bottom-0 grid grid-cols-2 border-t border-sand-300 bg-white/95 backdrop-blur-sm text-xs">
             <div className="px-3 py-2 border-r border-sand-200">
               <p className="text-[10px] uppercase tracking-wider text-taupe-500 mb-1">Agency signs here</p>

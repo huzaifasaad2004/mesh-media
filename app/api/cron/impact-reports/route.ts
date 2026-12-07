@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import { Resend } from 'resend'
 import { serviceRole } from '@/lib/apiAuth'
 import { requireCronOrFinanceWrite } from '@/lib/cron'
@@ -64,7 +65,7 @@ async function run(req: NextRequest) {
       .upload(storagePath, pdfBuffer, { contentType: 'application/pdf', upsert: true })
     if (uploadError) { skipped.push(`${client.company_name} (upload error)`); continue }
 
-    const { data: publicUrl } = db.storage.from('client-reports').getPublicUrl(storagePath)
+    const publicUrl = { publicUrl: protectedFileUrl('client-reports', storagePath) }
 
     const { data: report, error } = await db.from('client_reports').insert({
       client_id: client.id,

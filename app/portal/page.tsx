@@ -182,7 +182,7 @@ export default async function PortalPage() {
           {files && files.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {files.map((f: any) => (
-                <a key={f.id} href={f.drive_url ?? '#'} target="_blank" rel="noopener noreferrer"
+                <a key={f.id} href={f.storage_path ? `/api/files/${f.id}/download` : f.drive_url ?? '#'} target="_blank" rel="noopener noreferrer"
                   className="flex items-center gap-2 bg-paper-100 border border-sand-300 rounded-lg px-3 py-2 text-xs text-umber-700 hover:border-brand-300 transition-colors">
                   <FolderOpen className="w-3.5 h-3.5" />
                   {f.name}

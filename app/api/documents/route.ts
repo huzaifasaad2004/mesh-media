@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import { requireUser, requireDocumentsWrite, serviceRole } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { SIGNABLE_BUCKET, SAFE_RECIPIENT_COLUMNS } from '@/lib/signableDocuments'
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
     .upload(path, buffer, { contentType: mime_type || 'application/pdf', upsert: false })
   if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 400 })
 
-  const { data: publicUrl } = db.storage.from(SIGNABLE_BUCKET).getPublicUrl(path)
+  const publicUrl = { publicUrl: protectedFileUrl('signable-documents', path) }
 
   const { data: document, error } = await db.from('signable_documents').insert({
     client_id: client_id || null,

@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { generateEmbedding, toVectorLiteral } from '@/lib/ai/embeddings'
 import { geminiJson, clip, clipList } from '@/lib/contentEngine/ai'
+import { ownStorageRef, protectedFileUrl } from '@/lib/ownStorage'
+import { serviceRole } from '@/lib/apiAuth'
 
 /**
  * "Find footage": every image / video in Files (project-files bucket) and
@@ -23,8 +25,8 @@ export const MEDIA_EXTS = [...Object.keys(IMAGE_MIME), ...Object.keys(VIDEO_MIME
 const extOf = (s: string | null | undefined) => (s ?? '').split(/[?#]/)[0].split('.').pop()?.toLowerCase() ?? ''
 const kindOfExt = (ext: string): 'image' | 'video' | null => (IMAGE_MIME[ext] ? 'image' : VIDEO_MIME[ext] ? 'video' : null)
 
-export const publicFileUrl = (path: string) =>
-  `${process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/$/, '')}/storage/v1/object/public/${BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`
+/** Link for a file in the (private) project-files bucket — opens via the /api/storage gatekeeper. */
+export const publicFileUrl = (path: string) => protectedFileUrl(BUCKET, path)
 
 /** Only fetch plain public https media — never internal / IP-literal hosts. */
 function safeRemote(url: string) {
@@ -41,6 +43,13 @@ function safeRemote(url: string) {
 }
 
 async function fetchMedia(url: string): Promise<{ data: string; mime: string } | { skip: string }> {
+  // Our own storage (private buckets): sign it server-side instead of fetching the gatekeeper.
+  const own = ownStorageRef(url)
+  if (own) {
+    const { data } = await serviceRole().storage.from(own.bucket).createSignedUrl(own.path, 300)
+    if (!data?.signedUrl) return { skip: 'File not found in storage' }
+    url = data.signedUrl
+  }
   if (!safeRemote(url)) return { skip: 'Not a direct media link (Drive / private link) — can’t look inside it' }
   const res = await fetch(url, { redirect: 'follow' })
   if (!res.ok) return { skip: `Couldn’t download it (HTTP ${res.status})` }

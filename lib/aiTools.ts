@@ -1,3 +1,4 @@
+import { ownStorageRef } from '@/lib/ownStorage'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { resolvePeriod, ALL_PERIODS, type ReportPeriod } from '@/lib/reportPeriods'
 import { generateEmbedding, toVectorLiteral } from '@/lib/ai/embeddings'
@@ -1319,8 +1320,7 @@ async function createExpense(args: any, ctx: ToolContext) {
   const vendor = String(args.vendor ?? '').trim().slice(0, 120) || null
   const vat = Number(args.vat_amount)
   const vatAmount = Number.isFinite(vat) && vat > 0 && vat < amount ? round2(vat) : null
-  const storagePrefix = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''}/storage/`
-  const receiptUrl = typeof args.receipt_url === 'string' && process.env.NEXT_PUBLIC_SUPABASE_URL && args.receipt_url.startsWith(storagePrefix) ? args.receipt_url : null
+  const receiptUrl = typeof args.receipt_url === 'string' && ownStorageRef(args.receipt_url)?.bucket === 'receipts' ? args.receipt_url : null
   const origCurrency = /^[A-Z]{3}$/.test(String(args.original_currency ?? '').toUpperCase()) ? String(args.original_currency).toUpperCase() : null
   const origAmount = Number(args.original_amount)
   const original = origCurrency && origCurrency !== 'AED' && Number.isFinite(origAmount) && origAmount > 0 ? { amount: round2(origAmount), currency: origCurrency } : null

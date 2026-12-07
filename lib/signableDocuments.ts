@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { COMPANY } from '@/lib/company'
 import { escapeHtml } from '@/lib/utils'
+import { ownStorageRef } from '@/lib/ownStorage'
 
 export { documentFileHref, type DocumentFileVersion } from '@/lib/documentFileLinks'
 
@@ -10,12 +11,11 @@ export const SIGNABLE_BUCKET = 'signable-documents'
 /** Recipient columns safe to hand to any viewer — never includes sign_token. */
 export const SAFE_RECIPIENT_COLUMNS = 'id, name, email, role, signed_at, notified_at'
 
-/** Merged/certificate files are only stored as getPublicUrl() links — recover their storage path. */
+/** Merged/certificate files are stored as links (old public storage URLs or
+ *  the /api/storage gatekeeper) — recover their storage path. */
 export function storagePathFromUrl(url?: string | null) {
-  if (!url) return null
-  const marker = `/object/public/${SIGNABLE_BUCKET}/`
-  const at = url.indexOf(marker)
-  return at === -1 ? null : decodeURIComponent(url.slice(at + marker.length).split('?')[0])
+  const ref = ownStorageRef(url)
+  return ref && ref.bucket === SIGNABLE_BUCKET ? ref.path : null
 }
 
 type Recipient = { id: string; email: string; role: string; signed_at?: string | null }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import { createClient } from '@/lib/supabase/server'
 import { serviceRole } from '@/lib/apiAuth'
 import { isAdmin, isStaff } from '@/lib/roles'
@@ -124,7 +125,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const mergedPath = (document.storage_path ?? `${params.id}`).replace(/\.pdf$/i, '') + '-signed.pdf'
       const { error: uploadError } = await db.storage.from('signable-documents').upload(mergedPath, Buffer.from(mergedBytes), { contentType: 'application/pdf', upsert: true })
       if (uploadError) throw new Error(uploadError.message)
-      const { data: mergedPublicUrl } = db.storage.from('signable-documents').getPublicUrl(mergedPath)
+      const mergedPublicUrl = { publicUrl: protectedFileUrl('signable-documents', mergedPath) }
 
       const completedAt = new Date().toISOString()
       const certificateBuffer = await renderCertificatePdf({
@@ -142,7 +143,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const certPath = mergedPath.replace(/-signed\.pdf$/, '-certificate.pdf')
       const { error: certUploadError } = await db.storage.from('signable-documents').upload(certPath, certificateBuffer, { contentType: 'application/pdf', upsert: true })
       if (certUploadError) throw new Error(certUploadError.message)
-      const { data: certPublicUrl } = db.storage.from('signable-documents').getPublicUrl(certPath)
+      const certPublicUrl = { publicUrl: protectedFileUrl('signable-documents', certPath) }
 
       newStatus = 'signed'
       await db.from('signable_documents').update({

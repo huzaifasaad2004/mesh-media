@@ -116,7 +116,7 @@ export default function ContractorPortalPage() {
                 <FileText className="w-4 h-4 text-taupe-400 flex-shrink-0" />
                 <span className="flex-1 min-w-0 truncate text-sm">{f.name}</span>
                 <span className="text-xs text-taupe-400">{formatDate(f.created_at)}</span>
-                <a href={f.drive_url} target="_blank" rel="noopener noreferrer" className="btn-ghost btn-sm">
+                <a href={f.storage_path ? `/api/files/${f.id}/download` : f.drive_url} target="_blank" rel="noopener noreferrer" className="btn-ghost btn-sm">
                   <Download className="w-3.5 h-3.5" />
                 </a>
               </div>

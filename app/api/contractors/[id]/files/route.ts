@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import type { User } from '@supabase/supabase-js'
 import { requireUser, serviceRole } from '@/lib/apiAuth'
 import { isStaff } from '@/lib/roles'
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const { error: uploadError } = await db.storage.from('project-files').upload(path, buffer, { contentType: mime_type || 'application/octet-stream', upsert: false })
   if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 400 })
-  const { data: publicUrl } = db.storage.from('project-files').getPublicUrl(path)
+  const publicUrl = { publicUrl: protectedFileUrl('project-files', path) }
 
   const { data: file, error } = await db.from('files').insert({
     contractor_id: params.id,

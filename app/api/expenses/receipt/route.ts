@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { protectedFileUrl } from '@/lib/ownStorage'
 import { createClient as createAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { MAX_DIRECT_UPLOAD_BYTES, MAX_DIRECT_UPLOAD_LABEL } from '@/lib/uploadLimits'
 
 const admin = () => createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
-// Uploads a base64 receipt image to the 'receipts' storage bucket and returns its public URL.
+// Uploads a base64 receipt image to the 'receipts' storage bucket and returns its (gatekeeper) URL.
 export async function POST(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -27,6 +28,6 @@ export async function POST(req: NextRequest) {
   const { error } = await db.storage.from('receipts').upload(path, buffer, { contentType: mime, upsert: false })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
-  const { data } = db.storage.from('receipts').getPublicUrl(path)
-  return NextResponse.json({ url: data.publicUrl })
+  // Private bucket — the stored link goes through the /api/storage gatekeeper.
+  return NextResponse.json({ url: protectedFileUrl('receipts', path) })
 }
