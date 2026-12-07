@@ -39,9 +39,9 @@
 > | Signed documents could be re-signed/altered; viewers could sign for the agency | medium | ✅ |
 > | Aether write tools ignored the permissions matrix | medium | ✅ |
 > | Request status changes not scoped; approvals open to clients/contractors; `has_permission()` probe | low | ✅ |
-> | **Public storage buckets** (`project-files`, `signable-documents`, `client-reports`, `receipts`) hold private files behind permanent public links | high | 🔴 OPEN — needs code switch to signed URLs before making buckets private |
-> | Invoice/quotation GET + print pages readable by anyone with the id (no token) | medium | 🔴 OPEN — add a `public_token` |
-> | Clients can read drafts / internal fields on their own rows (`clients.notes`, draft invoices, `campaign_reports.internal_notes`, `content_items.manager_comment`) | medium | 🟠 OPEN (phone app list no longer fetches `manager_comment`) |
+> | **Public storage buckets** (`project-files`, `signable-documents`, `client-reports`, `receipts`) hold private files behind permanent public links | high | ✅ FIXED 2026-12-07 — buckets private (only `avatars` public); files open via `/api/storage/<bucket>/<path>` gatekeeper (signer/contractor `?token=` or RLS-visible record → 5-min signed URL); 185 report links + contract links rewritten (migration `20261207150000`) |
+> | Invoice/quotation GET + print pages readable by anyone with the id (no token) | medium | ✅ FIXED 2026-12-07 — `public_token` secret link code required (or a signed-in user who can see the row via RLS); `lib/docAccess.ts`, migration `20261207140000` |
+> | Clients can read drafts / internal fields on their own rows (`clients.notes`, draft invoices, `campaign_reports.internal_notes`, `content_items.manager_comment`) | medium | ✅ FIXED 2026-12-07 — restrictive no-draft policies; clients read `portal_clients` / `portal_content_items` views (no internal fields); client read of `campaign_reports` removed |
 > | Members read all campaign data; meeting attendee row rewrite; push-token rebind; app-session login CSRF; `lead-sources` returns `webhook_key` | low–medium | 🟠 OPEN |
 > | Celine (`~/celine/core/src/integrations/m3m/read.ts` `teamTasks`) reads tasks with a server key — add `.eq('visibility','team')` | medium | 🟠 OPEN (other repo) |
 
