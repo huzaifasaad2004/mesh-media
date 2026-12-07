@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { docLink } from '@/lib/docAccess'
 import { Resend } from 'resend'
 import { serviceRole } from '@/lib/apiAuth'
 import { requireCronOrFinanceWrite } from '@/lib/cron'
@@ -61,7 +62,7 @@ async function run(req: NextRequest) {
 
   const { data: overdue } = await db
     .from('invoices')
-    .select('id, invoice_number, total, amount_paid, due_date, dunning_stage, status, client:clients(company_name, email, contact_person)')
+    .select('id, invoice_number, total, amount_paid, due_date, dunning_stage, status, public_token, client:clients(company_name, email, contact_person)')
     .in('status', dryRun ? ['sent', 'overdue', 'partially_paid'] : ['overdue', 'partially_paid'])
     .lt('due_date', today)
 
@@ -91,7 +92,7 @@ async function run(req: NextRequest) {
     }
 
     const dueDateLabel = new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-    const url = `${baseUrl}/invoice/${inv.id}`
+    const url = docLink(baseUrl, 'invoice', inv.id, (inv as any).public_token)
     const clientName = escapeHtml(client.contact_person ?? client.company_name)
 
     if (resend) {

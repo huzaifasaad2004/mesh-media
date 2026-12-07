@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { docLink } from '@/lib/docAccess'
 import { Resend } from 'resend'
 import { serviceRole } from '@/lib/apiAuth'
 import { requireCronOrFinanceWrite } from '@/lib/cron'
@@ -71,7 +72,7 @@ async function run(req: NextRequest) {
         subject: `Invoice ${invoiceNumber} — Monthly Retainer (${monthLabel})`,
         html: `<p>Dear ${client.contact_person ?? client.company_name},</p>
 <p>Your monthly retainer invoice for ${monthLabel} is ready.</p>
-<p><a href="${baseUrl}/invoice/${invoice.id}">View &amp; pay invoice ${invoiceNumber} →</a></p>
+<p><a href="${docLink(baseUrl, 'invoice', invoice.id, invoice.public_token)}">View &amp; pay invoice ${invoiceNumber} →</a></p>
 <p>${COMPANY.name}</p>`,
       }).catch(() => {})
     }

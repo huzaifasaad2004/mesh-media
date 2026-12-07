@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { requireFinanceWrite } from '@/lib/apiAuth'
+import { canOpenDoc } from '@/lib/docAccess'
 import { isAdmin } from '@/lib/roles'
 import { logActivity } from '@/lib/activityLog'
 import { computeTotals } from '@/lib/documentTotals'
@@ -11,13 +12,17 @@ const admin = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.
 
 const CLIENT_DECIDED_STATUSES = ['accepted', 'declined']
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+// Opened by the secret link (?token=) or by a signed-in user who can see it
+// (finance staff, or the client it belongs to). A bare id is not enough.
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const { data, error } = await admin()
     .from('quotations')
     .select('*, client:clients(company_name, email, contact_person, phone, address), items:quotation_items(*)')
     .eq('id', params.id)
-    .single()
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    .maybeSingle()
+  if (error || !data) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const access = await canOpenDoc('quotation', data, req.nextUrl.searchParams.get('token'))
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   return NextResponse.json(data)
 }
 

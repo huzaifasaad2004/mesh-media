@@ -30,7 +30,7 @@ function InvoicePrintContent() {
   const payNow = async () => {
     setPayState('loading'); setPayError('')
     try {
-      const res = await fetch(`/api/invoices/${id}/checkout`, { method: 'POST' })
+      const res = await fetch(`/api/invoices/${id}/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: searchParams.get('token') }) })
       const d = await res.json()
       if (!res.ok) throw new Error(d.error ?? 'Could not start payment')
       window.location.href = d.url
@@ -70,12 +70,16 @@ function InvoicePrintContent() {
 
   const searchParams = useSearchParams()
   const justPaid = searchParams.get('paid') === '1'
+  // Secret link code from the emailed / WhatsApp link (signed-in staff and
+  // the client's own portal login don't need it).
+  const linkToken = searchParams.get('token')
+  const tq = linkToken ? `?token=${encodeURIComponent(linkToken)}` : ''
 
   useEffect(() => {
-    fetch(`/api/invoices/${id}`)
+    fetch(`/api/invoices/${id}${tq}`)
       .then(r => r.json())
       .then(d => { setInvoice(d); setLoading(false) })
-  }, [id])
+  }, [id, tq])
 
   // Stripe redirects back immediately after payment — the webhook that marks
   // the invoice paid can land a beat later, so poll once to pick up the
@@ -83,10 +87,10 @@ function InvoicePrintContent() {
   useEffect(() => {
     if (!justPaid) return
     const t = setTimeout(() => {
-      fetch(`/api/invoices/${id}`).then(r => r.json()).then(setInvoice)
+      fetch(`/api/invoices/${id}${tq}`).then(r => r.json()).then(setInvoice)
     }, 2500)
     return () => clearTimeout(t)
-  }, [justPaid, id])
+  }, [justPaid, id, tq])
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#888', fontFamily: 'Inter, sans-serif' }}>
@@ -95,7 +99,7 @@ function InvoicePrintContent() {
   )
   if (!invoice || invoice.error) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#888', fontFamily: 'Inter, sans-serif' }}>
-      Invoice not found
+      {invoice?.error && invoice.error !== 'Not found' ? invoice.error : 'Invoice not found'}
     </div>
   )
 
@@ -111,7 +115,7 @@ function InvoicePrintContent() {
   const total = Number(invoice.total ?? 0)
   const client = invoice.client ?? { company_name: 'Unknown' }
 
-  const pageUrl = typeof window !== 'undefined' ? window.location.href : ''
+  const pageUrl = typeof window !== 'undefined' ? `${window.location.origin}/invoice/${id}${invoice.public_token ? `?token=${invoice.public_token}` : ''}` : ''
   const waText = encodeURIComponent(
     `Hello ${client.company_name}, please find your invoice *${invoice.invoice_number}* for *AED ${total.toLocaleString()}*.\n\nView & download here: ${pageUrl}`
   )

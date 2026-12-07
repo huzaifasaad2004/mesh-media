@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { requireFinanceWrite } from '@/lib/apiAuth'
+import { canOpenDoc } from '@/lib/docAccess'
 import { logActivity } from '@/lib/activityLog'
 import { emitCelineEvent } from '@/lib/celine/events'
 import { computeTotals } from '@/lib/documentTotals'
@@ -10,14 +11,17 @@ import { emitAutomationEvent } from '@/lib/automations/engine'
 
 const admin = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
-// Intentionally public — clients open this via the emailed invoice link without a session.
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+// Opened by the secret link (?token=) or by a signed-in user who can see it
+// (finance staff, or the client it belongs to). A bare id is not enough.
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const { data, error } = await admin()
     .from('invoices')
     .select('*, client:clients(company_name, email, contact_person, phone, address), items:invoice_items(*)')
     .eq('id', params.id)
-    .single()
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    .maybeSingle()
+  if (error || !data) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const access = await canOpenDoc('invoice', data, req.nextUrl.searchParams.get('token'))
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
 
   // Tell Celine when an actual client (not staff) opens their invoice —
   // she uses repeat views of overdue invoices as a payment-psychology signal.

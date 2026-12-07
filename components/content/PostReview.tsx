@@ -95,12 +95,14 @@ export default function PostReview({ itemId, mode, onChanged, footer }: {
   const [duration, setDuration] = useState(0)
 
   const loadItem = useCallback(async () => {
-    const { data, error: e } = await supabase.from('content_items')
-      .select(`${POST_COLUMNS}, client:clients(company_name)`).eq('id', itemId).maybeSingle()
+    // Clients read the safe portal view (no internal manager notes).
+    const { data, error: e } = mode === 'client'
+      ? await supabase.from('portal_content_items').select(POST_COLUMNS).eq('id', itemId).maybeSingle()
+      : await supabase.from('content_items').select(`${POST_COLUMNS}, client:clients(company_name)`).eq('id', itemId).maybeSingle()
     if (e) { setError(e.message); return }
     if (!data) { setError('This post isn’t available any more.'); return }
     setItem(data as unknown as PostItem); setError(null)
-  }, [supabase, itemId])
+  }, [supabase, itemId, mode])
 
   const loadComments = useCallback(async () => {
     const res = await fetch(`/api/content-items/${itemId}/comments`, { cache: 'no-store' })

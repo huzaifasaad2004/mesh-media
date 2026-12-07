@@ -10,8 +10,8 @@ export default async function PortalResultsPage() {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (user) {
-    const { data } = await supabase.from('client_contacts').select('client:clients(*)').eq('user_id', user.id).limit(1).maybeSingle()
-    const client = data?.client as unknown as { portal_show_ad_results?: boolean } | null
+    // portal_clients = the client's own company, without internal fields
+    const { data: client } = await supabase.from('portal_clients').select('portal_show_ad_results').limit(1).maybeSingle()
     if (client?.portal_show_ad_results === false) redirect('/portal')
   }
   return <AdResultsView endpoint="/api/portal/ad-results" />

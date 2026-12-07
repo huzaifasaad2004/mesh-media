@@ -23,14 +23,14 @@ export default async function PortalPage() {
   const reportStart = new Date(); reportStart.setDate(reportStart.getDate() - 29)
   const [{ data: clients }, { data: projects }, { data: invoices }, { data: quotations }, { data: files }, { data: documents }, { data: reports }, { data: contentItems }, { data: campaignMetrics }] =
     await Promise.all([
-      supabase.from('clients').select('*'),
+      supabase.from('portal_clients').select('*'),
       supabase.from('projects').select('*').order('created_at', { ascending: false }),
       supabase.from('invoices').select('*').order('issue_date', { ascending: false }).limit(10),
       supabase.from('quotations').select('*').order('issue_date', { ascending: false }).limit(10),
       supabase.from('files').select('*').order('created_at', { ascending: false }).limit(8),
       supabase.from('signable_documents').select('*, signatures:document_signatures(party, signed_at)').neq('status', 'cancelled').order('created_at', { ascending: false }).limit(50),
       supabase.from('client_reports').select('*').order('period', { ascending: false }).limit(12),
-      supabase.from('content_items').select('*').in('status', ['pending_client', 'client_approved', 'client_declined']).order('created_at', { ascending: false }).limit(10),
+      supabase.from('portal_content_items').select('*').in('status', ['pending_client', 'client_approved', 'client_declined']).order('created_at', { ascending: false }).limit(10),
       supabase.from('campaign_metrics_daily').select('impressions, clicks, leads, conversions, spend').gte('metric_date', reportStart.toISOString().slice(0, 10)),
     ])
 

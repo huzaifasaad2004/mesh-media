@@ -97,7 +97,8 @@ export default function ContentCalendar({ mode, clientId, hrefFor, onOpen, comme
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     const scoped = () => {
-      let q = supabase.from('content_items').select(COLUMNS)
+      // Clients read the safe portal view (no internal manager notes).
+      let q = supabase.from(mode === 'client' ? 'portal_content_items' : 'content_items').select(COLUMNS)
       if (mode === 'client') q = q.in('status', CLIENT_STAGES)
       if (clientId) q = q.eq('client_id', clientId)
       return q

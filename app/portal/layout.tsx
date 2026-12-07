@@ -24,13 +24,12 @@ export default async function PortalLayout({ children }: { children: React.React
   // Degrades gracefully if phase18_portal_access.sql hasn't been applied yet.
   // `*` (not named columns) so a not-yet-applied migration can never make
   // this lookup fail and silently skip the paused-portal check.
-  const { data: mapping } = await supabase
-    .from('client_contacts')
-    .select('client:clients(*)')
-    .eq('user_id', user.id)
+  // portal_clients = the client's own company, without internal fields.
+  const { data: clientRecord } = await supabase
+    .from('portal_clients')
+    .select('*')
     .limit(1)
-    .maybeSingle()
-  const clientRecord = mapping?.client as unknown as { portal_enabled?: boolean; portal_show_ad_results?: boolean } | null
+    .maybeSingle() as { data: { portal_enabled?: boolean; portal_show_ad_results?: boolean } | null }
   const impersonation = getImpersonationInfo()
 
   if (clientRecord && clientRecord.portal_enabled === false) {

@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceRole } from '@/lib/apiAuth'
 import { getStripe } from '@/lib/stripe'
+import { canOpenDoc, docLink } from '@/lib/docAccess'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** Smallest part payment accepted online (whole balance is always allowed). */
 const MIN_PART_PAYMENT = 10
 
-// Intentionally public — clients pay via the emailed invoice link without a session.
+// Clients pay from the emailed link (body.token = the invoice's secret link code)
+// or while signed in to the portal / app. A bare id is not enough.
 // Body (all optional):
 //   amount     — pay part of the balance (≥ AED 10, ≤ balance). Default: the whole balance.
 //   return_to  — 'app'    → Stripe returns to the phone app (meshmedia://) via
@@ -21,15 +23,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: e.message }, { status: 503 })
   }
 
-  const input = await req.json().catch(() => ({})) as { amount?: unknown; return_to?: unknown }
+  const input = await req.json().catch(() => ({})) as { amount?: unknown; return_to?: unknown; token?: unknown }
 
   const db = serviceRole()
   const { data: invoice, error } = await db
     .from('invoices')
-    .select('id, invoice_number, total, amount_paid, status, client:clients(company_name, email)')
+    .select('id, invoice_number, total, amount_paid, status, public_token, client:clients(company_name, email)')
     .eq('id', params.id)
     .single()
   if (error || !invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
+  const access = await canOpenDoc('invoice', invoice, typeof input.token === 'string' ? input.token : null)
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   if (invoice.status === 'paid') return NextResponse.json({ error: 'This invoice is already paid' }, { status: 400 })
   if (invoice.status === 'cancelled') return NextResponse.json({ error: 'This invoice was cancelled' }, { status: 400 })
 
@@ -53,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     ? { success: `${baseUrl}/api/invoices/${invoice.id}/checkout/return?status=paid`, cancel: `${baseUrl}/api/invoices/${invoice.id}/checkout/return?status=cancelled` }
     : input.return_to === 'portal'
       ? { success: `${baseUrl}/portal/billing?paid=${invoice.id}`, cancel: `${baseUrl}/portal/billing?cancelled=${invoice.id}` }
-      : { success: `${baseUrl}/invoice/${invoice.id}?paid=1`, cancel: `${baseUrl}/invoice/${invoice.id}?paid=0` }
+      : { success: docLink(baseUrl, 'invoice', invoice.id, invoice.public_token, 'paid=1'), cancel: docLink(baseUrl, 'invoice', invoice.id, invoice.public_token, 'paid=0') }
 
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',

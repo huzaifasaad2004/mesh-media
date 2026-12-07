@@ -42,7 +42,8 @@ export default function QuotationPrintPage() {
   }
 
   useEffect(() => {
-    fetch(`/api/quotations/${id}`)
+    const linkToken = new URLSearchParams(window.location.search).get('token')
+    fetch(`/api/quotations/${id}${linkToken ? `?token=${encodeURIComponent(linkToken)}` : ''}`)
       .then(r => r.json())
       .then(d => { setQuote(d); setLoading(false) })
   }, [id])
@@ -54,7 +55,7 @@ export default function QuotationPrintPage() {
   )
   if (!quote || quote.error) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#888', fontFamily: 'Inter, sans-serif' }}>
-      Quotation not found
+      {quote?.error && quote.error !== 'Not found' ? quote.error : 'Quotation not found'}
     </div>
   )
 
@@ -70,7 +71,7 @@ export default function QuotationPrintPage() {
   const total = Number(quote.total ?? 0)
   const client = quote.client ?? { company_name: 'Unknown' }
 
-  const pageUrl = typeof window !== 'undefined' ? window.location.href : ''
+  const pageUrl = typeof window !== 'undefined' ? `${window.location.origin}/quotation/${id}${quote.public_token ? `?token=${quote.public_token}` : ''}` : ''
   const waText = encodeURIComponent(
     `Hello ${client.company_name}, please find your quotation *${quote.quote_number}* for *AED ${total.toLocaleString()}*.\n\nView & download here: ${pageUrl}`
   )

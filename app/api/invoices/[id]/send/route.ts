@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { docLink } from '@/lib/docAccess'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { COMPANY } from '@/lib/company'
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!inv.client?.email) return NextResponse.json({ error: 'Client has no email address' }, { status: 400 })
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://mesh-media.vercel.app'
-  const invoiceUrl = `${baseUrl}/invoice/${params.id}`
+  const invoiceUrl = docLink(baseUrl, 'invoice', params.id, inv.public_token)
   const clientName = escapeHtml(inv.client.contact_person ?? inv.client.company_name)
 
   const items = (inv.items ?? []).map((i: any) => ({
