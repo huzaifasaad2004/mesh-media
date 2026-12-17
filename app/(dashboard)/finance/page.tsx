@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { formatCurrency } from '@/lib/utils'
-import { FileText, Receipt, FileSpreadsheet, Users } from 'lucide-react'
+import { FileText, Receipt, FileSpreadsheet, Users, CalendarClock } from 'lucide-react'
 import FinanceReportPanel from '@/components/finance/FinanceReportPanel'
 import CashFlowForecast from '@/components/finance/CashFlowForecast'
 
@@ -67,6 +67,15 @@ export default async function FinancePage() {
       accent: '#059669',
       stat: salarySummary || 'No active payroll',
       statLabel: 'active payroll per month · currencies kept separate',
+    },
+    {
+      href: '/finance/bills',
+      label: 'Bills & renewals',
+      description: 'Rent cheques, subscriptions, licences and visas',
+      icon: <CalendarClock className="w-5 h-5" style={{ color: '#7c3aed' }} />,
+      accent: '#7c3aed',
+      stat: 'Paid vs pending',
+      statLabel: 'reminders before every due date',
     },
   ]
 

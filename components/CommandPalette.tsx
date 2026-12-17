@@ -40,6 +40,7 @@ const PAGES: Result[] = [
   { label: 'Document Studio', href: '/documents/studio' },
   { label: 'Expenses', href: '/finance/expenses' },
   { label: 'Salaries', href: '/finance/salaries' },
+  { label: 'Bills & renewals', href: '/finance/bills' },
   { label: 'Contracts', href: '/contracts' },
   { label: 'Files', href: '/files' },
   { label: 'Team', href: '/team' },
