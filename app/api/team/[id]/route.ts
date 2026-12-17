@@ -64,6 +64,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     await db.auth.admin.updateUserById(params.id, { ban_duration: 'none' })
     return NextResponse.json({ error: error.message }, { status: 400 })
   }
+  // Someone who leaves stops counting towards salaries: end their open salary
+  // today (their payment history stays on record).
+  await db.from('salaries').update({ effective_to: new Date().toISOString().split('T')[0] }).eq('profile_id', params.id).is('effective_to', null)
   await logActivity(auth.user, 'archive', 'team_member', params.id, target.full_name ?? target.email)
   return NextResponse.json({ success: true, archived: true })
 }
