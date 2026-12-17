@@ -100,6 +100,19 @@ export function cleanShootFields(b: any, partial: boolean): { fields: Record<str
       .filter((c: any) => c.name || c.phone)
       .slice(0, 30)
   }
+  if (has('moodboard')) {
+    // Reference images / screenshots / links (Pinterest, Instagram, YouTube…).
+    const items = (Array.isArray(b.moodboard) ? b.moodboard : [])
+      .map((m: any) => ({
+        kind: m?.kind === 'image' ? 'image' : 'link',
+        url: str(m?.url, 2000),
+        title: str(m?.title, 160),
+        note: str(m?.note, 500),
+      }))
+      .filter((m: any) => m.url && /^https:\/\/\S+$/i.test(m.url))
+    if (items.length > 40) return { fields: f, error: 'A mood board can hold up to 40 references' }
+    f.moodboard = items
+  }
   if (has('status')) {
     if (!['planned', 'wrapped', 'cancelled'].includes(b.status)) return { fields: f, error: 'Unknown status' }
     f.status = b.status
