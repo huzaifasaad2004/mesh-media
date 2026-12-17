@@ -8,10 +8,11 @@ type PushPayload = {
   notificationIds?: Record<string, string>
   /** iOS/Android category with buttons — 'approval' (Approve/Decline),
    *  'content' (Send to client/Send back), 'task' (Mark done/Reply), 'reply'
-   *  (Reply), 'lead' (Call/WhatsApp/Snooze). Only sent together with that
-   *  recipient's notificationId. Browsers that support notification buttons
+   *  (Reply), 'lead' (Call/WhatsApp/Snooze), 'bank' (Add as expense/Not
+   *  company — carries data.bankItemId instead). Only sent together with that
+   *  recipient's notificationId (or a bankItemId). Browsers that support notification buttons
    *  get Approve/Reject for 'approval' and 'content' (public/push-sw.js). */
-  categoryId?: 'approval' | 'task' | 'reply' | 'content' | 'lead'
+  categoryId?: 'approval' | 'task' | 'reply' | 'content' | 'lead' | 'bank'
   /** Rings through: iOS time-sensitive (breaks through Focus), Android
    *  high-priority on the "New leads" channel with its own sound. Only app
    *  builds that registered with the 'lead-alerts' feature get the channel /
@@ -66,7 +67,7 @@ async function sendExpoPush(rows: { id: string; endpoint: string; user_id?: stri
             data: { href: payload.href, ...(payload.data ?? {}), ...(notificationId ? { notificationId } : {}) },
             ...(payload.tag ? { threadId: payload.tag } : {}),
             // Older app builds ignore an unknown category and show a plain alert.
-            ...(notificationId && category ? { categoryId: category } : {}),
+            ...((notificationId || payload.data?.bankItemId) && category ? { categoryId: category } : {}),
             ...(payload.urgent ? {
               priority: 'high', interruptionLevel: 'time-sensitive',
               // A channel that doesn't exist on the phone hides the alert — only

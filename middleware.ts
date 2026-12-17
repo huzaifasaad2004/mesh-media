@@ -75,6 +75,9 @@ export async function middleware(request: NextRequest) {
     // a hash, revocable) is checked by /api/tv itself on every refresh.
     || request.nextUrl.pathname === '/tv'
     || request.nextUrl.pathname === '/api/tv'
+    // Bank texts from the owner's iPhone Shortcuts automation: its personal
+    // key (stored only as a hash, replaceable) is checked by the route itself.
+    || request.nextUrl.pathname === '/api/bank-sms/ingest'
     // Private-file gatekeeper: checks a signer/contractor ?token= or the
     // caller's own session itself (see app/api/storage/[bucket]/[...path]).
     || request.nextUrl.pathname.startsWith('/api/storage/')
