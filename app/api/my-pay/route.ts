@@ -14,5 +14,13 @@ export async function GET() {
     db.from('salaries').select('*').eq('profile_id', user.id).is('effective_to', null).order('effective_from', { ascending: false }).limit(1).maybeSingle(),
     db.from('salary_payments').select('*').eq('profile_id', user.id).order('payment_date', { ascending: false }),
   ])
-  return NextResponse.json({ salary: salary ?? null, payments: payments ?? [] })
+  // Freelancers on the team (e.g. paid per shoot) are linked to a contractor
+  // record — show their per-job payments alongside (or instead of) a salary.
+  const { data: contractor } = await db.from('contractors').select('id').eq('user_id', user.id).maybeSingle()
+  const { data: jobs } = contractor
+    ? await db.from('contractor_payments')
+      .select('id, amount, currency, description, payment_date, project:projects(name)')
+      .eq('contractor_id', contractor.id).order('payment_date', { ascending: false }).limit(100)
+    : { data: [] as any[] }
+  return NextResponse.json({ salary: salary ?? null, payments: payments ?? [], jobs: jobs ?? [] })
 }
