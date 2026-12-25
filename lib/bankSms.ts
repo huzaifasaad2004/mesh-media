@@ -34,7 +34,7 @@ export type ParseResult =
 const OTP = /\b(otp|one[\s-]?time|passcode|pass code|verification|security code|activation code|auth(?:entication|orisation|orization)? code|do not share|don'?t share)\b/i
 const CREDIT = /\b(credited|has been credited|received|deposit(?:ed)?|refund(?:ed)?|reversal|reversed|salary|cash ?back|incoming|transfer(?:red)? to your)\b/i
 const DECLINED = /\b(declined|unsuccessful|not successful|failed|insufficient|rejected|blocked)\b/i
-const DEBIT = /\b(purchase[sd]?|spent|spend|used|debited|debit|transaction|txn|payment|paid|withdrawn|withdrawal|charged|pos|e-?com|online)\b/i
+const DEBIT = /\b(purchase[sd]?|spent|spend|used|using|debited|debit|transaction|txn|payment|paid|withdrawn|withdrawal|charged|pos|e-?com|online)\b/i
 
 const CUR = '(AED|USD|EUR|GBP|SAR|PKR|INR|QAR|OMR|KWD|BHD|Dhs?\\.?|DH|US\\$|\\$|€|£)'
 const AMOUNT_BEFORE = new RegExp(`${CUR}\\s?([0-9][0-9,]*(?:\\.[0-9]{1,3})?)`, 'gi')
