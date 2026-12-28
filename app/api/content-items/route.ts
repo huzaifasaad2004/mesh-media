@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     userIds: [managerProfile.id],
     title: 'Content pending your review',
     body: `${title} · ${data.client?.company_name ?? ''}`,
-    href: '/content',
+    href: `/content?item=${data.id}`,
     category: 'content_review',
     ...(canApprove ? { entityType: 'content' as const, entityId: data.id, actions: ['approve' as const, 'reject' as const], pushCategory: 'content' as const } : {}),
   })

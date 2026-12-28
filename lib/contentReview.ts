@@ -71,3 +71,33 @@ export async function reviewContentItem(db: SupabaseClient, opts: {
 
   return { ok: true, item: updated }
 }
+
+/** How long a manager can pull a post back after sending it to the client. */
+export const UNDO_FORWARD_HOURS = 48
+
+/** Undo "Approve & send": while the client hasn't answered yet (and within
+ *  UNDO_FORWARD_HOURS), the post goes back to "awaiting manager", which hides
+ *  it from the client portal again. The email already sent can't be recalled. */
+export async function undoContentForward(db: SupabaseClient, opts: { id: string; user: User }):
+  Promise<{ ok: true; item: any } | { ok: false; status: number; error: string }> {
+  const { data: item } = await db.from('content_items')
+    .select('id, title, status, manager_decided_at').eq('id', opts.id).single()
+  if (!item) return { ok: false, status: 404, error: 'Not found' }
+  if (item.status === 'client_approved' || item.status === 'client_declined') {
+    return { ok: false, status: 409, error: 'The client has already answered, so it can’t be pulled back' }
+  }
+  if (item.status !== 'pending_client') return { ok: false, status: 409, error: 'This item isn’t with the client' }
+  const sentAt = item.manager_decided_at ? Date.parse(item.manager_decided_at) : NaN
+  if (!Number.isFinite(sentAt) || Date.now() - sentAt > UNDO_FORWARD_HOURS * 3600_000) {
+    return { ok: false, status: 409, error: `It was sent more than ${UNDO_FORWARD_HOURS} hours ago, so it can’t be undone` }
+  }
+
+  const { data: updated, error } = await db.from('content_items').update({
+    status: 'pending_manager', manager_comment: null, manager_decided_at: null,
+  }).eq('id', opts.id).eq('status', 'pending_client').select().maybeSingle()
+  if (error) return { ok: false, status: 400, error: error.message }
+  if (!updated) return { ok: false, status: 409, error: 'The client has just answered, so it can’t be pulled back' }
+
+  await logActivity(opts.user, 'update', 'content_item', opts.id, `${item.title} → pulled back from the client`)
+  return { ok: true, item: updated }
+}
