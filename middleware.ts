@@ -85,6 +85,8 @@ export async function middleware(request: NextRequest) {
     // public /book page; each route decides what the caller may see.
     || request.nextUrl.pathname.startsWith('/api/booking')
     || request.nextUrl.pathname === '/book'
+    // Branded pay page from emailed links (?token= checked by the page).
+    || request.nextUrl.pathname.startsWith('/pay/')
 
   // The mobile app has no cookies — it sends its Supabase session token as
   // `Authorization: Bearer` instead (see lib/supabase/server.ts). Verify it

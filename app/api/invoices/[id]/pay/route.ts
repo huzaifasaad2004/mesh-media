@@ -30,6 +30,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.redirect(page, 302)
   }
 
+  // Email links land on our own branded checkout page first (logo, amount,
+  // one Apple Pay / card button); `go=1` is that page's button.
+  if (req.nextUrl.searchParams.get('go') !== '1') {
+    return NextResponse.redirect(`${baseUrl}/pay/${invoice.id}?token=${encodeURIComponent(token)}`, 302)
+  }
+
   const back = (status: string) => `${baseUrl}/api/invoices/${invoice.id}/ziina/return?status=${status}&to=public&pi={PAYMENT_INTENT_ID}`
   const { charge, fee } = ziinaCharge(remaining)
   try {

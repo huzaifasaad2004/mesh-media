@@ -17,6 +17,8 @@ export type ZiinaIntent = {
   status: 'requires_payment_instrument' | 'requires_user_action' | 'pending' | 'completed' | 'failed' | 'canceled'
   message?: string | null
   redirect_url?: string | null
+  /** For Ziina's embedded (on-our-page) checkout, once Ziina has approved our domain. */
+  embedded_url?: string | null
 }
 
 export const ziinaConfigured = () => !!process.env.ZIINA_API_KEY

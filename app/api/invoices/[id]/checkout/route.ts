@@ -80,7 +80,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         failureUrl: back('failed'),
       })
       if (!intent.redirect_url) throw new Error('Ziina did not return a payment page')
-      return NextResponse.json({ url: intent.redirect_url, amount, fee, charge, partial, provider: 'ziina', payment_id: intent.id })
+      return NextResponse.json({ url: intent.redirect_url, embedded_url: intent.embedded_url ?? null, amount, fee, charge, partial, provider: 'ziina', payment_id: intent.id })
     } catch (e: any) {
       console.error('Ziina checkout failed:', e?.message)
       return NextResponse.json({ error: 'Couldn\'t start the payment — please try again in a moment.' }, { status: 502 })
