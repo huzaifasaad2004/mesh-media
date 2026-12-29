@@ -472,6 +472,40 @@ export const toolDeclarations = [
     },
   },
   {
+    name: 'create_invoice',
+    description: 'Prepare a DRAFT invoice for the user to confirm, e.g. "invoice Mr. Mamoon 4000 for the Abu Dhabi bottled water shoot". The client is matched forgivingly (company OR contact name, typos OK). If the user mentions a quotation/reference, pass it as quotation_ref — its line items are reused when no items are given. Without items, one line is made from the reference and amount.',
+    parameters: {
+      type: 'object',
+      properties: {
+        client_name: { type: 'string', description: 'Company or contact name as the user said it — spelling can be rough' },
+        amount: { type: 'number', description: 'AED before VAT, when the user gave one total' },
+        items: { type: 'array', description: 'Optional line items', items: { type: 'object', properties: { description: { type: 'string' }, quantity: { type: 'number' }, unit_price: { type: 'number' } }, required: ['description', 'unit_price'] } },
+        reference: { type: 'string', description: 'Project / reference / subject, e.g. "Abu Dhabi bottled water"' },
+        quotation_ref: { type: 'string', description: 'Optional — quotation number or subject the invoice is based on' },
+        due_in_days: { type: 'number', description: 'Default 14' },
+        vat: { type: 'boolean', description: 'Add 5% VAT. Default: same as this client\'s last invoice' },
+        notes: { type: 'string' },
+      },
+      required: ['client_name'],
+    },
+  },
+  {
+    name: 'create_quotation',
+    description: 'Prepare a DRAFT quotation for the user to confirm. Turn the user\'s rough points into a detailed, professional quote: clear subject, well-written line items (deliverables, quantities, what each includes), and a scope/notes paragraph — but never invent prices: use the amounts the user gave (split a total sensibly across items only if they asked for one total), otherwise their usual package prices from past quotations (look them up first), otherwise ask. Client matched forgivingly; if it is a new prospect, say so.',
+    parameters: {
+      type: 'object',
+      properties: {
+        client_name: { type: 'string' },
+        subject: { type: 'string', description: 'Short title, e.g. "Monthly social media package — January"' },
+        items: { type: 'array', items: { type: 'object', properties: { description: { type: 'string', description: 'Detailed: deliverable + what it includes' }, quantity: { type: 'number' }, unit_price: { type: 'number', description: 'AED' } }, required: ['description', 'unit_price'] } },
+        scope: { type: 'string', description: 'Scope & deliverables paragraph written from the user\'s points' },
+        valid_days: { type: 'number', description: 'Default 14' },
+        vat: { type: 'boolean' },
+      },
+      required: ['client_name', 'items'],
+    },
+  },
+  {
     name: 'log_lead_activity',
     description: 'Prepare a note/call/meeting/email/WhatsApp entry on a lead\'s timeline for the user to confirm.',
     parameters: {
@@ -487,10 +521,12 @@ export const toolDeclarations = [
 ]
 
 // Tools that change data — never run without the user's explicit confirmation.
-export const WRITE_TOOLS = ['create_task', 'create_client', 'create_expense', 'create_lead', 'log_lead_activity']
+export const WRITE_TOOLS = ['create_task', 'create_client', 'create_expense', 'create_lead', 'log_lead_activity', 'create_invoice', 'create_quotation']
 
 /** Short "Looking up…" status line for the streaming UI. */
 export const TOOL_STATUS: Record<string, string> = {
+  create_invoice: 'Preparing the invoice…',
+  create_quotation: 'Writing the quotation…',
   find_client: 'Looking up the client…',
   count_work: 'Counting the work…',
   list_tasks: 'Checking tasks…',
@@ -1200,6 +1236,8 @@ async function run(name: string, args: any, ctx: ToolContext): Promise<any> {
     case 'create_client': return createClient(args, ctx)
     case 'create_expense': return createExpense(args, ctx)
     case 'create_lead': return createLead(args, ctx)
+    case 'create_invoice': return createInvoice(args, ctx)
+    case 'create_quotation': return createQuotation(args, ctx)
     case 'log_lead_activity': return logLeadActivity(args, ctx)
 
     default:
@@ -1406,3 +1444,107 @@ async function logLeadActivity(args: any, ctx: ToolContext) {
 }
 
 export type { DateRange }
+
+// ─── Invoices & quotations from a sentence (or a voice note) ─────────
+
+type DocLine = { description: string; quantity: number; unit_price: number }
+const cleanLines = (items: any): DocLine[] =>
+  (Array.isArray(items) ? items : [])
+    .map((it: any) => ({ description: String(it?.description ?? '').trim().slice(0, 2000), quantity: Number(it?.quantity) > 0 ? Number(it.quantity) : 1, unit_price: Number(it?.unit_price) }))
+    .filter((it) => it.description && Number.isFinite(it.unit_price) && it.unit_price >= 0)
+const dubaiPlus = (days: number) => new Date(Date.now() + 4 * 3600_000 + days * 86400_000).toISOString().slice(0, 10)
+
+/** The client's usual VAT setting: whatever their last invoice used (5% default). */
+async function usualTaxRate(ctx: ToolContext, clientId: string) {
+  const { data } = await ctx.db.from('invoices').select('tax_rate').eq('client_id', clientId).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  return data ? Number(data.tax_rate) : 5
+}
+
+async function createInvoice(args: any, ctx: ToolContext) {
+  if (!can(ctx, 'finance.write')) return { error: 'permission_denied', message: 'Creating invoices needs finance write access.' }
+  const r = await resolveClient(ctx, args.client_name)
+  if (!r.client) return { error: 'client_not_found', message: r.message, did_you_mean: r.suggestions }
+  const client = r.client
+  const notes: string[] = []
+  if (r.matched_on !== client.company_name) notes.push(`matched "${args.client_name}" to ${client.company_name} (contact ${r.matched_on})`)
+  if (r.alternatives.length) notes.push(`other possible clients: ${r.alternatives.join(', ')}`)
+
+  let lines = cleanLines(args.items)
+  let quote: { id: string; quote_number: string; subject: string | null } | null = null
+  if (args.quotation_ref) {
+    const { data: quotes } = await ctx.db.from('quotations').select('id, quote_number, subject, status, total').eq('client_id', client.id).order('created_at', { ascending: false }).limit(50)
+    const hit = rankMatches(String(args.quotation_ref), (quotes ?? []) as any[], (q) => [q.quote_number, q.subject], 0.45)[0]
+    if (hit) {
+      quote = hit.item
+      if (!lines.length) {
+        const { data: qi } = await ctx.db.from('quotation_items').select('description, quantity, unit_price').eq('quotation_id', hit.item.id).order('sort_order')
+        lines = cleanLines(qi)
+      }
+      notes.push(`based on quotation ${hit.item.quote_number}${hit.item.subject ? ` (${hit.item.subject})` : ''}`)
+    } else notes.push(`no quotation matching "${args.quotation_ref}" for ${client.company_name}`)
+  }
+  const amount = Number(args.amount)
+  if (!lines.length && Number.isFinite(amount) && amount > 0) lines = [{ description: String(args.reference || args.notes || 'Marketing services').trim(), quantity: 1, unit_price: amount }]
+  if (!lines.length) return { error: 'An amount or line items are needed — ask the user how much.' }
+
+  const taxRate = typeof args.vat === 'boolean' ? (args.vat ? 5 : 0) : await usualTaxRate(ctx, client.id)
+  const subject = String(args.reference || quote?.subject || '').trim() || null
+  const due = dubaiPlus(Number(args.due_in_days) > 0 ? Number(args.due_in_days) : 14)
+  const { subtotal, taxAmount, total } = computeTotalsLite(lines, taxRate)
+
+  if (!ctx.confirmed) {
+    return pending(`Draft invoice · ${client.company_name} · AED ${total.toFixed(2)}`, {
+      client: client.company_name, subject: subject ?? '—',
+      lines: lines.map((l) => `${l.quantity} × ${l.description} @ AED ${l.unit_price.toFixed(2)}`).join('\n'),
+      subtotal_aed: subtotal, vat: taxRate ? `${taxRate}% (AED ${taxAmount.toFixed(2)})` : 'none', total_aed: total, due_date: due,
+    }, notes)
+  }
+  const { data: num } = await ctx.writeDb.rpc('next_doc_number', { p_kind: 'invoice', p_prefix: 'MM-INV-' })
+  const { data: inv, error } = await ctx.writeDb.from('invoices').insert({
+    ...(num ? { invoice_number: num } : {}),
+    client_id: client.id, status: 'draft', issue_date: today(), due_date: due, subject,
+    tax_rate: taxRate, subtotal, tax_amount: taxAmount, total, notes: args.notes || null,
+  }).select('id, invoice_number').single()
+  if (error || !inv) return { error: error?.message ?? 'Could not create the invoice' }
+  await ctx.writeDb.from('invoice_items').insert(lines.map((l, i) => ({ invoice_id: inv.id, description: l.description, quantity: l.quantity, unit_price: l.unit_price, amount: round2(l.quantity * l.unit_price), sort_order: i })))
+  if (quote) await ctx.writeDb.from('quotations').update({ converted_invoice_id: inv.id }).eq('id', quote.id).is('converted_invoice_id', null)
+  if (ctx.user) await logActivity(ctx.user, 'create', 'invoice', inv.id, inv.invoice_number)
+  return { created: true, message: `Draft invoice **${inv.invoice_number}** for ${client.company_name} — AED ${total.toFixed(2)}. Review and send it from the invoice page.`, link: `/invoices/${inv.id}` }
+}
+
+async function createQuotation(args: any, ctx: ToolContext) {
+  if (!can(ctx, 'finance.write')) return { error: 'permission_denied', message: 'Creating quotations needs finance write access.' }
+  const r = await resolveClient(ctx, args.client_name)
+  if (!r.client) return { error: 'client_not_found', message: `${r.message} If this is a new prospect, offer to add them as a client first (create_client).`, did_you_mean: r.suggestions }
+  const client = r.client
+  const notes: string[] = []
+  if (r.matched_on !== client.company_name) notes.push(`matched "${args.client_name}" to ${client.company_name} (contact ${r.matched_on})`)
+  const lines = cleanLines(args.items)
+  if (!lines.length) return { error: 'Line items with prices are needed — ask the user, or look up their usual package prices.' }
+  const taxRate = typeof args.vat === 'boolean' ? (args.vat ? 5 : 0) : await usualTaxRate(ctx, client.id)
+  const { subtotal, taxAmount, total } = computeTotalsLite(lines, taxRate)
+  const expiry = dubaiPlus(Number(args.valid_days) > 0 ? Number(args.valid_days) : 14)
+  const subject = String(args.subject ?? '').trim() || 'Proposal'
+  if (!ctx.confirmed) {
+    return pending(`Draft quotation · ${client.company_name} · AED ${total.toFixed(2)}`, {
+      client: client.company_name, subject,
+      lines: lines.map((l) => `${l.quantity} × ${l.description} @ AED ${l.unit_price.toFixed(2)}`).join('\n'),
+      ...(args.scope ? { scope: String(args.scope).slice(0, 600) } : {}),
+      subtotal_aed: subtotal, vat: taxRate ? `${taxRate}%` : 'none', total_aed: total, valid_until: expiry,
+    }, notes)
+  }
+  const { data: q, error } = await ctx.writeDb.from('quotations').insert({
+    client_id: client.id, quote_number: '', status: 'draft', issue_date: today(), expiry_date: expiry, subject,
+    tax_rate: taxRate, subtotal, tax_amount: taxAmount, total, notes: args.scope || null, created_by: ctx.userId,
+  }).select('id, quote_number').single()
+  if (error || !q) return { error: error?.message ?? 'Could not create the quotation' }
+  await ctx.writeDb.from('quotation_items').insert(lines.map((l, i) => ({ quotation_id: q.id, description: l.description, quantity: l.quantity, unit_price: l.unit_price, amount: round2(l.quantity * l.unit_price), sort_order: i })))
+  if (ctx.user) await logActivity(ctx.user, 'create', 'quotation', q.id, q.quote_number)
+  return { created: true, message: `Draft quotation **${q.quote_number || 'created'}** for ${client.company_name} — AED ${total.toFixed(2)}. Review and send it from the quotation page.`, link: `/quotations/${q.id}` }
+}
+
+function computeTotalsLite(lines: DocLine[], taxRate: number) {
+  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * l.unit_price, 0))
+  const taxAmount = round2(subtotal * (taxRate / 100))
+  return { subtotal, taxAmount, total: round2(subtotal + taxAmount) }
+}
