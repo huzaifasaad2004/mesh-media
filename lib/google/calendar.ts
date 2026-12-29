@@ -89,3 +89,21 @@ export async function cancelMeetEvent(eventId: string) {
   const calendar = calendarClient(auth)
   await calendar.events.delete({ calendarId: 'primary', eventId, sendUpdates: 'none' })
 }
+
+/** Busy times for several people's Google calendars (by email), as seen by the
+ *  connected company account. Calendars it can't see come back in `missing`
+ *  (share "See only free/busy" with the connected account to fix). */
+export async function freeBusy(emails: string[], timeMin: string, timeMax: string): Promise<{ busy: Record<string, { start: string; end: string }[]>; missing: string[] }> {
+  const auth = await getGoogleAuth()
+  if (!auth || !emails.length) return { busy: {}, missing: emails }
+  const calendar = calendarClient(auth)
+  const { data } = await calendar.freebusy.query({ requestBody: { timeMin, timeMax, items: emails.map((id) => ({ id })) } })
+  const busy: Record<string, { start: string; end: string }[]> = {}
+  const missing: string[] = []
+  for (const email of emails) {
+    const cal = data.calendars?.[email]
+    if (!cal || (cal.errors && cal.errors.length)) { missing.push(email); continue }
+    busy[email] = (cal.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ start: b.start!, end: b.end! }))
+  }
+  return { busy, missing }
+}

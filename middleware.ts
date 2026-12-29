@@ -81,6 +81,10 @@ export async function middleware(request: NextRequest) {
     // Private-file gatekeeper: checks a signer/contractor ?token= or the
     // caller's own session itself (see app/api/storage/[bucket]/[...path]).
     || request.nextUrl.pathname.startsWith('/api/storage/')
+    // Booking: types/slots/booking work signed-in (app, portal) and for the
+    // public /book page; each route decides what the caller may see.
+    || request.nextUrl.pathname.startsWith('/api/booking')
+    || request.nextUrl.pathname === '/book'
 
   // The mobile app has no cookies — it sends its Supabase session token as
   // `Authorization: Bearer` instead (see lib/supabase/server.ts). Verify it
