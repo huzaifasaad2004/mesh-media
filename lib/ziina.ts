@@ -55,11 +55,36 @@ export function getZiinaIntent(id: string) {
   return ziina<ZiinaIntent>(`/payment_intent/${encodeURIComponent(id)}`)
 }
 
-/** What we put on the Ziina page; also how we tie a payment back to its invoice. */
-export const ziinaMessage = (invoiceNumber: string, partial: boolean, company?: string | null) =>
-  `${partial ? 'Part payment · ' : ''}Invoice ${invoiceNumber}${company ? ` · ${company}` : ''}`
-
 const round2 = (n: number) => Math.round(n * 100) / 100
+const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// Ziina's business fee (ziina.com/fees, Jan 2026): 2.6% + AED 1 a payment,
+// plus 5% VAT on the fee. The client covers it, so after Ziina's cut Mesh
+// receives the invoice amount. (International cards cost Ziina an extra 1.5%,
+// which isn't known until they pay; we absorb that.) Keep the phone app's
+// copy in src/features/client/payments.ts in step.
+const FEE_PCT = 0.026
+const FEE_FIXED = 1
+const FEE_VAT = 0.05
+
+/** What to charge so that `amount` is left after Ziina's fee. */
+export function ziinaCharge(amount: number): { charge: number; fee: number } {
+  const pct = FEE_PCT * (1 + FEE_VAT)
+  const fixed = FEE_FIXED * (1 + FEE_VAT)
+  const charge = Math.ceil(((amount + fixed) / (1 - pct)) * 100) / 100
+  return { charge, fee: round2(charge - amount) }
+}
+
+/** What we put on the Ziina page. It also ties a payment back to its invoice
+ *  and carries the invoice amount (before the fee) we book. */
+export const ziinaMessage = (invoiceNumber: string, partial: boolean, base: number, fee: number) =>
+  `${partial ? 'Part payment · ' : ''}Invoice ${invoiceNumber} · AED ${money(base)} + card fee AED ${money(fee)}`
+
+/** The invoice amount (before the fee) from our own message, if present. */
+const baseFromMessage = (message?: string | null) => {
+  const m = /AED ([\d,]+\.\d{2}) \+ card fee/.exec(message ?? '')
+  return m ? Number(m[1].replace(/,/g, '')) : null
+}
 
 /**
  * Check a Ziina payment with Ziina and, if it's completed and belongs to this
@@ -78,7 +103,7 @@ export async function settleZiinaPayment(db: SupabaseClient, invoiceId: string, 
     .single()
   if (!invoice) return { status: intent.status, recorded: false }
   // A payment made for another invoice can't be booked against this one.
-  if (intent.currency_code !== 'AED' || !(intent.message ?? '').includes(`Invoice ${invoice.invoice_number}`)) {
+  if (intent.currency_code !== 'AED' || !(intent.message ?? '').includes(`Invoice ${invoice.invoice_number} `)) {
     console.error('Ziina payment does not match invoice', { invoiceId, intentId })
     return { status: intent.status, recorded: false }
   }
@@ -87,13 +112,16 @@ export async function settleZiinaPayment(db: SupabaseClient, invoiceId: string, 
   const ref = `ziina:${intent.id}`
   const paymentDate = new Date().toISOString().split('T')[0]
   const remaining = round2(Number(invoice.total) - Number(invoice.amount_paid ?? 0))
-  const collected = round2(intent.amount / 100)
+  // Book the invoice amount, not the card fee the client added on top.
+  const charged = round2(intent.amount / 100)
+  const collected = Math.min(remaining, baseFromMessage(intent.message) ?? charged)
+  const feePaid = round2(charged - collected)
   const partial = collected < remaining - 0.009
   const { error: insertError } = await db.from('invoice_payments').insert({
     invoice_id: invoiceId,
     amount: collected,
     payment_date: paymentDate,
-    notes: partial ? 'Part payment online via Ziina' : 'Paid online via Ziina',
+    notes: `${partial ? 'Part payment online via Ziina' : 'Paid online via Ziina'}${feePaid > 0 ? ` (client also paid AED ${money(feePaid)} card fee)` : ''}`,
     stripe_session_id: ref,
   })
   if (insertError?.code === '23505') return { status: intent.status, recorded: false } // already recorded

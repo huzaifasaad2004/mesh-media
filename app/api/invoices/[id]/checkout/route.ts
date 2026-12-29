@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serviceRole } from '@/lib/apiAuth'
 import { getStripe } from '@/lib/stripe'
 import { canOpenDoc, docLink } from '@/lib/docAccess'
-import { createZiinaIntent, ziinaConfigured, ziinaMessage } from '@/lib/ziina'
+import { createZiinaIntent, ziinaCharge, ziinaConfigured, ziinaMessage } from '@/lib/ziina'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** Smallest part payment accepted online (whole balance is always allowed). */
@@ -69,16 +69,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // with Ziina, records it, then sends the client on to `to`.
     const to = input.return_to === 'app' ? 'app' : input.return_to === 'portal' ? 'portal' : 'public'
     const back = (status: string) => `${baseUrl}/api/invoices/${invoice.id}/ziina/return?status=${status}&to=${to}&pi={PAYMENT_INTENT_ID}`
+    // The client covers Ziina's card fee, so Mesh receives `amount`.
+    const { charge, fee } = ziinaCharge(amount)
     try {
       const intent = await createZiinaIntent({
-        amountAed: amount,
-        message: ziinaMessage(invoice.invoice_number, partial, client?.company_name),
+        amountAed: charge,
+        message: ziinaMessage(invoice.invoice_number, partial, amount, fee),
         successUrl: back('paid'),
         cancelUrl: back('cancelled'),
         failureUrl: back('failed'),
       })
       if (!intent.redirect_url) throw new Error('Ziina did not return a payment page')
-      return NextResponse.json({ url: intent.redirect_url, amount, partial, provider: 'ziina', payment_id: intent.id })
+      return NextResponse.json({ url: intent.redirect_url, amount, fee, charge, partial, provider: 'ziina', payment_id: intent.id })
     } catch (e: any) {
       console.error('Ziina checkout failed:', e?.message)
       return NextResponse.json({ error: 'Couldn\'t start the payment — please try again in a moment.' }, { status: 502 })
