@@ -3,7 +3,7 @@ import { requireContractorsWrite, serviceRole } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { sendContractorReceiptEmail } from '@/lib/contractorEmail'
 
-// Body: { amount, currency?, description?, payment_date?, project_id? }
+// Body: { amount, currency?, description?, payment_date?, project_id?, shoot_id? }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireContractorsWrite()
   if ('res' in auth) return auth.res
@@ -16,12 +16,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (contractorErr || !contractor) return NextResponse.json({ error: 'Contractor not found' }, { status: 404 })
 
   const paymentDate = b.payment_date || new Date().toISOString().split('T')[0]
+  // Paying for a shoot: name it after the shoot unless a note was given.
+  let description: string | null = b.description?.trim() || null
+  if (b.shoot_id && !description) {
+    const { data: shoot } = await db.from('shoots').select('title, call_at').eq('id', b.shoot_id).maybeSingle()
+    if (shoot) description = `${shoot.title} · ${new Date(shoot.call_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dubai' })}`
+  }
   const { data: payment, error } = await db.from('contractor_payments').insert({
     contractor_id: params.id,
     project_id: b.project_id || null,
+    shoot_id: b.shoot_id || null,
     amount: Number(b.amount),
     currency: b.currency || 'AED',
-    description: b.description?.trim() || null,
+    description,
     payment_date: paymentDate,
     created_by: auth.user.id,
   }).select().single()
