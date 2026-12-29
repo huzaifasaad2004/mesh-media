@@ -123,7 +123,7 @@ export function cleanShootFields(b: any, partial: boolean): { fields: Record<str
   return { fields: f }
 }
 
-export type CrewInput = { user_id: string; role: string | null }
+export type CrewInput = { user_id: string; role: string | null; call_at?: string | null }
 export function cleanCrew(v: unknown): CrewInput[] | null {
   if (!Array.isArray(v)) return null
   const seen = new Set<string>()
@@ -132,16 +132,22 @@ export function cleanCrew(v: unknown): CrewInput[] | null {
     const id = uuid((c as any)?.user_id)
     if (!id || seen.has(id)) continue
     seen.add(id)
-    out.push({ user_id: id, role: str((c as any)?.role, 80) })
+    // call_at: a personal call time (optional). Left out = keep what's saved.
+    const has = Object.prototype.hasOwnProperty.call(c ?? {}, 'call_at')
+    out.push({ user_id: id, role: str((c as any)?.role, 80), ...(has ? { call_at: iso((c as any).call_at) } : {}) })
   }
   return out.slice(0, 60)
 }
 
-export type ShotInput = { id: string | null; title: string; notes: string | null }
+export type ShotInput = { id: string | null; title: string; notes: string | null; kind: 'shot' | 'task'; ref_url: string | null }
 export function cleanShots(v: unknown): ShotInput[] | null {
   if (!Array.isArray(v)) return null
   return v
-    .map((s: any) => ({ id: uuid(s?.id), title: str(typeof s === 'string' ? s : s?.title, 300) ?? '', notes: str(s?.notes, 1000) }))
+    .map((s: any) => ({
+      id: uuid(s?.id), title: str(typeof s === 'string' ? s : s?.title, 300) ?? '', notes: str(s?.notes, 1000),
+      kind: (s?.kind === 'task' ? 'task' : 'shot') as 'shot' | 'task',
+      ref_url: (() => { const u = str(s?.ref_url, 2000); return u && /^https:\/\/\S+$/i.test(u) ? u : null })(),
+    }))
     .filter((s) => s.title)
     .slice(0, 300)
 }
@@ -165,7 +171,7 @@ export async function saveCrew(db: SupabaseClient, shootId: string, crew: CrewIn
   if (removed.length) await db.from('shoot_crew').delete().eq('shoot_id', shootId).in('user_id', removed)
   if (wanted.length) {
     // Upsert only the role, so check-in columns of existing crew survive.
-    const { error } = await db.from('shoot_crew').upsert(wanted.map((c) => ({ shoot_id: shootId, user_id: c.user_id, role: c.role })), { onConflict: 'shoot_id,user_id' })
+    const { error } = await db.from('shoot_crew').upsert(wanted.map((c) => ({ shoot_id: shootId, user_id: c.user_id, role: c.role, ...(c.call_at !== undefined ? { call_at: c.call_at } : {}) })), { onConflict: 'shoot_id,user_id' })
     if (error) throw new Error(error.message)
   }
   return wanted.map((c) => c.user_id).filter((id) => !before.has(id))
@@ -181,9 +187,9 @@ export async function saveShots(db: SupabaseClient, shootId: string, shots: Shot
   for (let i = 0; i < shots.length; i++) {
     const s = shots[i]
     if (s.id && known.has(s.id)) {
-      await db.from('shoot_shots').update({ title: s.title, notes: s.notes, position: i }).eq('id', s.id).eq('shoot_id', shootId)
+      await db.from('shoot_shots').update({ title: s.title, notes: s.notes, position: i, kind: s.kind, ref_url: s.ref_url }).eq('id', s.id).eq('shoot_id', shootId)
     } else {
-      const { error } = await db.from('shoot_shots').insert({ shoot_id: shootId, title: s.title, notes: s.notes, position: i })
+      const { error } = await db.from('shoot_shots').insert({ shoot_id: shootId, title: s.title, notes: s.notes, position: i, kind: s.kind, ref_url: s.ref_url })
       if (error) throw new Error(error.message)
     }
   }

@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
   const { data: shoot, error } = await db.from('shoots').insert({
     title: `Shoot · ${who}`.slice(0, 160), client_id: client?.id ?? null, call_at: start, wrap_at: end, status: 'planned',
     notes: [notes, `Booked by ${guest?.name ?? 'the team'} ${via === 'website' ? 'on the website' : 'in the app'} — add the location and shot list.`].filter(Boolean).join('\n\n').slice(0, 5000),
-    created_by: caller.kind === 'public' ? null : caller.userId, booking_type_id: type.id, booked_via: via,
+    created_by: caller.kind === 'public' ? null : caller.userId, booking_type_id: type.id, booked_via: via, approval: 'planning',
   }).select('id').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   if (team.length) await db.from('shoot_crew').insert(team.map((p) => ({ shoot_id: shoot.id, user_id: p.id })))
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
   await notifyUsers(db, {
     userIds: Array.from(new Set([...team.map((p) => p.id), ...owners])),
     title: `Shoot booked: ${who}`,
-    body: `${type.name} · ${when(start)}`,
+    body: `${type.name} · ${when(start)} — plan the brief (location, shots, references) and send it for approval`,
     href: `/shoots/${shoot.id}`, category: 'meeting',
   }).catch(() => {})
   if (guest?.email && process.env.RESEND_API_KEY) {

@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   }
 
   const db = serviceRole(auth.user.id)
-  const { data: shoot, error } = await db.from('shoots').insert({ ...fields, created_by: auth.user.id }).select('*').single()
+  const { data: shoot, error } = await db.from('shoots').insert({ ...fields, created_by: auth.user.id, approval: 'planning' }).select('*').single()
   if (error) return isMissingTable(error) ? notSetUp() : NextResponse.json({ error: error.message }, { status: 400 })
 
   try {
