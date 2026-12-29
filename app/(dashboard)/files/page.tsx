@@ -18,6 +18,7 @@ const fileIcon = (type: string | null) => {
 
 const categoryColors: Record<string, string> = {
   contract:  'bg-brand-100 text-brand-700',
+  brand:     'bg-amber-100 text-amber-800',
   creative:  'bg-pink-100 text-pink-700',
   report:    'bg-[#E6E9EE] text-[#4A5A6E]',
   invoice:   'bg-green-100 text-green-700',
@@ -27,7 +28,7 @@ const categoryColors: Record<string, string> = {
 // Categories that are typically client deliverables default to visible in
 // the portal; internal-facing categories default to hidden. Always overridable.
 const DEFAULT_VISIBLE: Record<string, boolean> = {
-  creative: true, report: true, contract: false, invoice: false, other: false,
+  brand: true, creative: true, report: true, contract: false, invoice: false, other: false,
 }
 
 const formatSize = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -132,6 +133,7 @@ function UploadForm({ clients, onSuccess }: { clients: { id: string; company_nam
         <div>
           <label className={labelClass}>Category</label>
           <select className={inputClass} value={category} onChange={(e) => changeCategory(e.target.value)}>
+            <option value="brand">Brand kit</option>
             <option value="contract">Contract</option>
             <option value="creative">Creative</option>
             <option value="report">Report</option>
