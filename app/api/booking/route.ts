@@ -1,3 +1,4 @@
+import { brandedEmail } from '@/lib/emailLayout'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { serviceRole } from '@/lib/apiAuth'
@@ -112,7 +113,14 @@ export async function POST(req: NextRequest) {
       from: `MeshMedia <${process.env.RESEND_FROM_EMAIL ?? 'invoices@m3m.ae'}>`,
       to: guest.email,
       subject: `Your shoot is booked · ${when(start)}`,
-      html: `<p>Hi ${escapeHtml(guest.name)},</p><p>Your <strong>${escapeHtml(type.name)}</strong> is booked for <strong>${escapeHtml(when(start))}</strong> (Abu Dhabi time).</p><p>Our production team will be in touch to confirm the location and plan the shots.</p><p>MeshMedia</p>`,
+      html: brandedEmail({
+        preview: `Your ${type.name} is booked for ${when(start)}`,
+        eyebrow: 'Booking confirmed',
+        title: 'Your shoot is booked',
+        subtitle: `${when(start)} · Abu Dhabi time`,
+        badge: { label: String(type.name).toUpperCase(), tone: 'light' },
+        bodyHtml: `<p style="margin:0 0 10px">Hi ${escapeHtml(guest.name)},</p><p style="margin:0">You’re in our calendar. Our production team will be in touch shortly to confirm the location and plan the shots with you — references and ideas are always welcome, just reply to this email.</p>`,
+      }),
     }).catch(() => undefined)
   }
   return NextResponse.json({ ok: true, kind: 'shoot', id: shoot.id, start, end })

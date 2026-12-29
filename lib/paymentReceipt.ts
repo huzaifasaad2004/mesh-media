@@ -1,6 +1,6 @@
+import { brandedEmail } from '@/lib/emailLayout'
 import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { COMPANY } from '@/lib/company'
 import { renderDocumentPdf } from '@/lib/pdf/DocumentPdf'
 import { escapeHtml } from '@/lib/utils'
 
@@ -39,7 +39,14 @@ export async function sendPaymentReceiptBestEffort(db: SupabaseClient, invoiceId
       to: email,
       subject: `Payment received - Invoice ${claim.invoice_number}`,
       attachments: [{ filename: `Payment-Receipt-${safeNumber}.pdf`, content: pdf }],
-      html: `<!doctype html><html><body style="margin:0;background:#f3eee6;font-family:Arial,sans-serif;color:#151312"><div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden"><div style="background:#6E1318;padding:24px 30px;color:#fff"><div style="font-size:20px;font-weight:700">${COMPANY.name}</div><div style="font-size:12px;opacity:.8;margin-top:4px">PAYMENT RECEIPT</div></div><div style="padding:30px"><div style="display:inline-block;background:#e8f5ed;color:#238B57;padding:7px 12px;border-radius:999px;font-weight:700;font-size:12px">PAID IN FULL</div><h2 style="font-size:20px;margin:18px 0 8px">Thank you for your payment</h2><p style="color:#555;line-height:1.6">Dear ${escapeHtml(claim.client.contact_person || claim.client.company_name)}, we received <strong>AED ${Number(claim.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}</strong> for invoice ${escapeHtml(claim.invoice_number)} on ${escapeHtml(paidDate)}.</p><p style="color:#555;line-height:1.6">Your official branded receipt is attached to this email for your records.</p></div><div style="border-top:1px solid #eee;padding:16px 30px;color:#9C9384;font-size:11px">${COMPANY.website} · ${COMPANY.email}</div></div></body></html>`,
+      html: brandedEmail({
+        preview: `Payment received for invoice ${claim.invoice_number} — thank you!`,
+        eyebrow: 'Payment received',
+        title: `AED ${Number(claim.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`,
+        subtitle: `Invoice ${claim.invoice_number} · ${paidDate}`,
+        badge: { label: 'PAID IN FULL', tone: 'green' },
+        bodyHtml: `<p style="margin:0 0 10px">Dear ${escapeHtml(claim.client.contact_person || claim.client.company_name)},</p><p style="margin:0">Thank you — we’ve received your payment in full. Your official receipt is attached for your records.</p><p style="margin:14px 0 0">It’s a pleasure working with you.</p>`,
+      }),
     }, { idempotencyKey: `invoice-paid-receipt/${invoiceId}` })
     if (error) throw error
     await db.from('invoices').update({
@@ -124,7 +131,15 @@ export async function sendPartPaymentReceiptBestEffort(db: SupabaseClient, invoi
       to: email,
       subject: `Payment received - Invoice ${invoice.invoice_number}`,
       attachments: [{ filename: `Payment-Receipt-${safeNumber}-${paidDate}.pdf`, content: pdf }],
-      html: `<!doctype html><html><body style="margin:0;background:#f3eee6;font-family:Arial,sans-serif;color:#151312"><div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden"><div style="background:#6E1318;padding:24px 30px;color:#fff"><div style="font-size:20px;font-weight:700">${COMPANY.name}</div><div style="font-size:12px;opacity:.8;margin-top:4px">PAYMENT RECEIPT</div></div><div style="padding:30px"><div style="display:inline-block;background:#F6ECD6;color:#8A5E12;padding:7px 12px;border-radius:999px;font-weight:700;font-size:12px">PART PAYMENT</div><h2 style="font-size:20px;margin:18px 0 8px">Thank you for your payment</h2><p style="color:#555;line-height:1.6">Dear ${escapeHtml(invoice.client.contact_person || invoice.client.company_name)}, we received <strong>AED ${money(amount)}</strong> towards invoice ${escapeHtml(invoice.invoice_number)} on ${escapeHtml(paidDate)}. The remaining balance is <strong>AED ${money(remaining)}</strong>.</p><p style="color:#555;line-height:1.6">Your receipt is attached for your records.</p></div><div style="border-top:1px solid #eee;padding:16px 30px;color:#9C9384;font-size:11px">${COMPANY.website} · ${COMPANY.email}</div></div></body></html>`,
+      html: brandedEmail({
+        preview: `Part payment received for invoice ${invoice.invoice_number}`,
+        eyebrow: 'Payment received',
+        title: `AED ${money(amount)}`,
+        subtitle: `Towards invoice ${invoice.invoice_number} · ${paidDate}`,
+        badge: { label: 'PART PAYMENT', tone: 'gold' },
+        bodyHtml: `<p style="margin:0 0 10px">Dear ${escapeHtml(invoice.client.contact_person || invoice.client.company_name)},</p><p style="margin:0">Thank you — we’ve received your part payment. Your receipt is attached.</p>`,
+        rows: [['Paid now', `AED ${money(amount)}`], ['Paid so far', `AED ${money(paidSoFar)}`], ['Balance remaining', `AED ${money(remaining)}`]],
+      }),
     }, { idempotencyKey: `invoice-part-receipt/${sessionId}` })
     if (error) throw error
   } catch (error) {

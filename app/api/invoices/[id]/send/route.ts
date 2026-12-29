@@ -1,8 +1,9 @@
+import { brandedEmail, bankBox } from '@/lib/emailLayout'
+import { ziinaCharge, ziinaConfigured } from '@/lib/ziina'
 import { NextRequest, NextResponse } from 'next/server'
 import { docLink } from '@/lib/docAccess'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
-import { COMPANY } from '@/lib/company'
 import { requireInvoicesSend } from '@/lib/apiAuth'
 import { escapeHtml } from '@/lib/utils'
 import { notifyUsers } from '@/lib/notify'
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     : inv.discount_type === 'flat' ? Number(inv.discount_value ?? 0) : 0
   const isPaid = inv.status === 'paid'
   const balanceDue = isPaid ? 0 : Math.max(0, Number(inv.total ?? 0) - Number(inv.amount_paid ?? 0))
+  const card = !isPaid && balanceDue > 0 && ziinaConfigured() ? ziinaCharge(balanceDue) : null
+  const payUrl = `${baseUrl}/api/invoices/${params.id}/pay?token=${encodeURIComponent(inv.public_token ?? '')}`
 
   const pdfBuffer = await renderDocumentPdf({
     type: 'invoice',
@@ -77,56 +80,28 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     from: `MeshMedia <${process.env.RESEND_FROM_EMAIL ?? 'invoices@m3m.ae'}>`,
     to: inv.client.email,
     subject: `Invoice ${inv.invoice_number} from MeshMedia`,
-    html: `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
-  body { font-family: Inter, Arial, sans-serif; margin: 0; background: #f5f5f5; color: #1a1a1a; }
-  .wrap { max-width: 560px; margin: 32px auto; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
-  .header { background: #6E1318; padding: 28px 32px; }
-  .header h1 { color: white; margin: 0; font-size: 22px; font-weight: 700; }
-  .header p { color: rgba(255,255,255,0.75); margin: 4px 0 0; font-size: 13px; }
-  .body { padding: 28px 32px; }
-  .amount-box { background: #faf8f5; border: 1px solid #ece7e0; border-left: 4px solid #6E1318; border-radius: 6px; padding: 16px 20px; margin: 20px 0; }
-  .amount-box .label { font-size: 11px; color: #999; text-transform: uppercase; letter-spacing: 0.06em; }
-  .amount-box .amount { font-size: 28px; font-weight: 700; color: #6E1318; margin-top: 2px; }
-  .cta { display: block; text-align: center; background: #6E1318; color: white !important; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-weight: 600; font-size: 15px; margin: 24px 0; }
-  table.details { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.details td { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
-  table.details td:last-child { text-align: right; font-weight: 500; }
-  .footer { background: #f9f9f9; border-top: 1px solid #eee; padding: 16px 32px; font-size: 11px; color: #999; text-align: center; }
-</style></head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <h1>Invoice ${escapeHtml(inv.invoice_number)}</h1>
-    <p>${COMPANY.name}</p>
-  </div>
-  <div class="body">
-    <p>Dear ${clientName},</p>
-    <p>${isPaid ? 'Please find your paid invoice from MeshMedia. This invoice has been settled in full.' : 'Please find your invoice from MeshMedia. You can view, download, or pay directly using the link below.'}</p>
-    <div class="amount-box">
-      <div class="label">${isPaid ? 'Payment Status' : 'Amount Due'}</div>
-      <div class="amount">${isPaid ? 'PAID IN FULL' : `AED ${balanceDue.toLocaleString('en-AE', { minimumFractionDigits: 2 })}`}</div>
-    </div>
-    ${isPaid && inv.paid_date ? `<p style="color:#238B57;font-size:13px;">Paid on: <strong>${new Date(inv.paid_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></p>` : inv.due_date ? `<p style="color:#888;font-size:13px;">Due by: <strong style="color:#1a1a1a;">${new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></p>` : ''}
-    <a href="${invoiceUrl}" class="cta">View &amp; Download ${isPaid ? 'Paid ' : ''}Invoice →</a>
-    <table class="details">
-      ${(inv.items ?? []).slice(0, 5).map((item: any) => `
-      <tr><td>${escapeHtml(item.description)}</td><td>AED ${Number(item.amount).toLocaleString()}</td></tr>`).join('')}
-      <tr style="font-weight:700;font-size:14px;"><td>Total</td><td>AED ${Number(inv.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}</td></tr>
-    </table>
-    <p style="margin-top:24px;font-size:13px;color:#555;">
-      <strong>Bank Transfer:</strong><br>
-      Account: ${COMPANY.account_name}<br>
-      IBAN: ${COMPANY.iban}<br>
-      Bank: ${COMPANY.bank_name}
-    </p>
-  </div>
-  <div class="footer">${COMPANY.name} · ${COMPANY.email} · ${COMPANY.phone}<br>Trade License: ${COMPANY.trade_license}</div>
-</div>
-</body>
-</html>`,
+    html: brandedEmail({
+      preview: isPaid ? `Invoice ${inv.invoice_number} — paid in full. Thank you!` : `Invoice ${inv.invoice_number} · AED ${balanceDue.toLocaleString('en-AE', { minimumFractionDigits: 2 })} due`,
+      eyebrow: `Invoice ${inv.invoice_number}`,
+      title: isPaid ? 'Paid in full' : `AED ${balanceDue.toLocaleString('en-AE', { minimumFractionDigits: 2 })}`,
+      subtitle: isPaid
+        ? (inv.paid_date ? `Settled on ${new Date(inv.paid_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : undefined)
+        : inv.due_date ? `Due by ${new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : undefined,
+      badge: isPaid ? { label: 'PAID IN FULL', tone: 'green' } : undefined,
+      bodyHtml: `<p style="margin:0 0 10px">Dear ${clientName},</p><p style="margin:0">${isPaid ? 'Thank you — this invoice is settled in full. A copy is attached for your records.' : `Here’s your invoice${inv.subject ? ` for <strong>${escapeHtml(inv.subject)}</strong>` : ''}. You can pay securely in a tap with Apple Pay or card, or by bank transfer.`}</p>`,
+      cta: isPaid
+        ? { label: 'View invoice', url: invoiceUrl }
+        : card ? { label: `Pay AED ${card.charge.toLocaleString('en-AE', { minimumFractionDigits: 2 })} with Apple Pay or card`, url: payUrl, note: `Includes AED ${card.fee.toLocaleString('en-AE', { minimumFractionDigits: 2 })} card fee · bank transfer has no fee` }
+        : { label: 'View & pay invoice', url: invoiceUrl },
+      secondary: isPaid ? undefined : { label: 'View & download the invoice', url: invoiceUrl },
+      rowsTitle: 'Summary',
+      rows: [
+        ...(inv.items ?? []).slice(0, 6).map((item: any) => [String(item.description).slice(0, 70), `AED ${Number(item.amount).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`] as [string, string]),
+        ...(Number(inv.tax_amount ?? 0) > 0 ? [[`VAT ${Number(inv.tax_rate)}%`, `AED ${Number(inv.tax_amount).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`] as [string, string]] : []),
+        ['Total', `AED ${Number(inv.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`],
+      ],
+      afterHtml: isPaid ? '' : bankBox(`AED ${balanceDue.toLocaleString('en-AE', { minimumFractionDigits: 2 })}`, inv.invoice_number),
+    }),
     attachments: [{
       filename: `${inv.invoice_number}.pdf`,
       content: Buffer.from(pdfBuffer),

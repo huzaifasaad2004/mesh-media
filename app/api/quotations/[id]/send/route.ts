@@ -1,8 +1,8 @@
+import { brandedEmail } from '@/lib/emailLayout'
 import { NextRequest, NextResponse } from 'next/server'
 import { docLink } from '@/lib/docAccess'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
-import { COMPANY } from '@/lib/company'
 import { requireInvoicesSend } from '@/lib/apiAuth'
 import { escapeHtml } from '@/lib/utils'
 import { renderDocumentPdf } from '@/lib/pdf/DocumentPdf'
@@ -72,51 +72,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     from: `MeshMedia <${process.env.RESEND_FROM_EMAIL ?? 'hello@m3m.ae'}>`,
     to: q.client.email,
     subject: `Quotation ${q.quote_number} from MeshMedia`,
-    html: `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
-  body { font-family: Inter, Arial, sans-serif; margin: 0; background: #f5f5f5; color: #1a1a1a; }
-  .wrap { max-width: 560px; margin: 32px auto; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
-  .header { background: #6E1318; padding: 28px 32px; }
-  .header h1 { color: white; margin: 0; font-size: 22px; font-weight: 700; }
-  .header p { color: rgba(255,255,255,0.75); margin: 4px 0 0; font-size: 13px; }
-  .body { padding: 28px 32px; }
-  .amount-box { background: #faf8f5; border: 1px solid #ece7e0; border-left: 4px solid #6E1318; border-radius: 6px; padding: 16px 20px; margin: 20px 0; }
-  .amount-box .label { font-size: 11px; color: #999; text-transform: uppercase; letter-spacing: 0.06em; }
-  .amount-box .amount { font-size: 28px; font-weight: 700; color: #6E1318; margin-top: 2px; }
-  .cta { display: block; text-align: center; background: #6E1318; color: white !important; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-weight: 600; font-size: 15px; margin: 24px 0; }
-  table.details { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.details td { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
-  table.details td:last-child { text-align: right; font-weight: 500; }
-  .footer { background: #f9f9f9; border-top: 1px solid #eee; padding: 16px 32px; font-size: 11px; color: #999; text-align: center; }
-</style></head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <h1>Quotation ${escapeHtml(q.quote_number)}</h1>
-    <p>${COMPANY.name}</p>
-  </div>
-  <div class="body">
-    <p>Dear ${clientName},</p>
-    <p>Please find below our quotation for your consideration.${q.subject ? ` This covers: <strong>${escapeHtml(q.subject)}</strong>.` : ''}</p>
-    <div class="amount-box">
-      <div class="label">Total Value</div>
-      <div class="amount">AED ${Number(q.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}</div>
-    </div>
-    ${q.expiry_date ? `<p style="color:#888;font-size:13px;">Valid until: <strong style="color:#1a1a1a;">${new Date(q.expiry_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></p>` : ''}
-    <a href="${quoteUrl}" class="cta">View &amp; Download Quotation →</a>
-    <table class="details">
-      ${(q.items ?? []).slice(0, 5).map((item: any) => `
-      <tr><td>${escapeHtml(item.description)}</td><td>AED ${Number(item.amount).toLocaleString()}</td></tr>`).join('')}
-      <tr style="font-weight:700;font-size:14px;"><td>Total</td><td>AED ${Number(q.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}</td></tr>
-    </table>
-    <p style="margin-top:20px;font-size:13px;color:#555;">To accept this quotation, please reply to this email or contact us directly.</p>
-  </div>
-  <div class="footer">${COMPANY.name} · ${COMPANY.email} · ${COMPANY.phone}</div>
-</div>
-</body>
-</html>`,
+    html: brandedEmail({
+      preview: `Quotation ${q.quote_number}${q.subject ? ` · ${q.subject}` : ''}`,
+      eyebrow: `Quotation ${q.quote_number}`,
+      title: q.subject ? String(q.subject) : 'Your proposal',
+      subtitle: `AED ${Number(q.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}${q.expiry_date ? ` · valid until ${new Date(q.expiry_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}`,
+      bodyHtml: `<p style="margin:0 0 10px">Dear ${clientName},</p><p style="margin:0">Thank you for the opportunity. Here’s our proposal — you can review it and accept it online in a minute. The PDF is attached too.</p>`,
+      cta: { label: 'Review & accept', url: quoteUrl },
+      rowsTitle: 'What’s included',
+      rows: [
+        ...(q.items ?? []).slice(0, 8).map((item: any) => [String(item.description).slice(0, 70), `AED ${Number(item.amount).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`] as [string, string]),
+        ...(Number(q.tax_amount ?? 0) > 0 ? [[`VAT ${Number(q.tax_rate)}%`, `AED ${Number(q.tax_amount).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`] as [string, string]] : []),
+        ['Total', `AED ${Number(q.total).toLocaleString('en-AE', { minimumFractionDigits: 2 })}`],
+      ],
+      afterHtml: `<p style="margin:20px 0 0;font-size:14px;color:#7A6F66">Questions? Just reply to this email or message us on WhatsApp.</p>`,
+    }),
     attachments: [{
       filename: `${q.quote_number}.pdf`,
       content: Buffer.from(pdfBuffer),
