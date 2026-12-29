@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireCronOrFinanceWrite } from '@/lib/cron'
 import { serviceRole } from '@/lib/apiAuth'
 import { sendBillReminders } from '@/lib/bills'
+import { sendSmartReminders } from '@/lib/smartReminders'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -17,7 +18,9 @@ export async function GET(req: NextRequest) {
   if ('res' in auth) return auth.res
   try {
     const sent = await sendBillReminders(serviceRole(), { dryRun: !!auth.user })
-    return NextResponse.json({ success: true, dryRun: !!auth.user, reminders: sent })
+    // Payday + repeat card charges (lib/smartReminders.ts).
+    const smart = await sendSmartReminders(serviceRole(), { dryRun: !!auth.user }).catch(() => [])
+    return NextResponse.json({ success: true, dryRun: !!auth.user, reminders: sent, smart })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 500 })
   }

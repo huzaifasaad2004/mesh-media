@@ -256,7 +256,7 @@ export async function sendBillReminders(db: SupabaseClient, opts: { dryRun?: boo
         .upsert({ due_id: d.id, step }, { onConflict: 'due_id,step', ignoreDuplicates: true }).select('due_id')
       if (!claimed?.length) continue
       await notifyUsers(db, {
-        userIds: to, title, body: `${bits.join(' · ')}${what === 'renewal' && b.reference ? ` · ${b.reference}` : ''}`,
+        userIds: to, title, body: `${bits.join(' · ')}${what === 'renewal' && b.reference ? ` · ${b.reference}` : ''}${b.kind === 'subscription' && d.days_left >= 0 ? ` — it will charge again. Keep it, or cancel before ${fmtDay(d.due_date)}.` : ''}`,
         href: `/finance/bills?bill=${b.id}`, category: 'critical_alert', email: false,
       }).catch(() => {})
       out.push({ bill: b.name, due: d.due_date, step, title })
