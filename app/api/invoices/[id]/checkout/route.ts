@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { serviceRole } from '@/lib/apiAuth'
 import { getStripe } from '@/lib/stripe'
 import { canOpenDoc, docLink } from '@/lib/docAccess'
+import { createZiinaIntent, ziinaConfigured, ziinaMessage } from '@/lib/ziina'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** Smallest part payment accepted online (whole balance is always allowed). */
@@ -16,11 +17,15 @@ const MIN_PART_PAYMENT = 10
 //                'portal' → back to the web client portal's Billing page
 //                (default)→ the public invoice page, as before.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  let stripe
-  try {
-    stripe = getStripe()
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 503 })
+  // Ziina (UAE) when it's set up, otherwise Stripe.
+  const useZiina = ziinaConfigured()
+  let stripe: ReturnType<typeof getStripe> | null = null
+  if (!useZiina) {
+    try {
+      stripe = getStripe()
+    } catch (e: any) {
+      return NextResponse.json({ error: e.message }, { status: 503 })
+    }
   }
 
   const input = await req.json().catch(() => ({})) as { amount?: unknown; return_to?: unknown; token?: unknown }
@@ -59,7 +64,28 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ? { success: `${baseUrl}/portal/billing?paid=${invoice.id}`, cancel: `${baseUrl}/portal/billing?cancelled=${invoice.id}` }
       : { success: docLink(baseUrl, 'invoice', invoice.id, invoice.public_token, 'paid=1'), cancel: docLink(baseUrl, 'invoice', invoice.id, invoice.public_token, 'paid=0') }
 
-  const session = await stripe.checkout.sessions.create({
+  if (useZiina) {
+    // Every outcome comes back through /ziina/return, which checks the payment
+    // with Ziina, records it, then sends the client on to `to`.
+    const to = input.return_to === 'app' ? 'app' : input.return_to === 'portal' ? 'portal' : 'public'
+    const back = (status: string) => `${baseUrl}/api/invoices/${invoice.id}/ziina/return?status=${status}&to=${to}&pi={PAYMENT_INTENT_ID}`
+    try {
+      const intent = await createZiinaIntent({
+        amountAed: amount,
+        message: ziinaMessage(invoice.invoice_number, partial, client?.company_name),
+        successUrl: back('paid'),
+        cancelUrl: back('cancelled'),
+        failureUrl: back('failed'),
+      })
+      if (!intent.redirect_url) throw new Error('Ziina did not return a payment page')
+      return NextResponse.json({ url: intent.redirect_url, amount, partial, provider: 'ziina', payment_id: intent.id })
+    } catch (e: any) {
+      console.error('Ziina checkout failed:', e?.message)
+      return NextResponse.json({ error: 'Couldn\'t start the payment — please try again in a moment.' }, { status: 502 })
+    }
+  }
+
+  const session = await stripe!.checkout.sessions.create({
     mode: 'payment',
     payment_method_types: ['card'],
     customer_email: client?.email ?? undefined,
@@ -81,5 +107,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     cancel_url: back.cancel,
   })
 
-  return NextResponse.json({ url: session.url, amount, partial })
+  return NextResponse.json({ url: session.url, amount, partial, provider: 'stripe' })
 }
