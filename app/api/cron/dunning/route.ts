@@ -4,7 +4,7 @@ import { Resend } from 'resend'
 import { serviceRole } from '@/lib/apiAuth'
 import { requireCronOrFinanceWrite } from '@/lib/cron'
 import { logActivity } from '@/lib/activityLog'
-import { COMPANY } from '@/lib/company'
+import { reminderHtml } from '@/lib/reminderEmail'
 import { escapeHtml } from '@/lib/utils'
 
 export const runtime = 'nodejs'
@@ -17,28 +17,6 @@ const STAGES = [
   { stage: 2, minDaysOverdue: 7, subjectPrefix: 'Second Reminder — Payment Overdue', tone: 'firm' as const },
   { stage: 3, minDaysOverdue: 14, subjectPrefix: 'Final Notice — Payment Seriously Overdue', tone: 'final' as const },
 ]
-
-function bodyFor(tone: 'polite' | 'firm' | 'final', clientName: string, invoiceNumber: string, amount: string, dueDate: string, url: string) {
-  if (tone === 'polite') {
-    return `<p>Dear ${clientName},</p>
-<p>This is a friendly reminder that invoice <strong>${invoiceNumber}</strong> for <strong>${amount}</strong> was due on ${dueDate} and hasn't been paid yet.</p>
-<p><a href="${url}">View &amp; pay invoice →</a></p>
-<p>If you've already sent payment, please disregard this note. Thank you!</p>
-<p>${COMPANY.name}</p>`
-  }
-  if (tone === 'firm') {
-    return `<p>Dear ${clientName},</p>
-<p>Invoice <strong>${invoiceNumber}</strong> for <strong>${amount}</strong> (due ${dueDate}) remains unpaid. This is now more than a week overdue — please arrange payment as soon as possible.</p>
-<p><a href="${url}">View &amp; pay invoice →</a></p>
-<p>Please contact us if there's an issue we should know about.</p>
-<p>${COMPANY.name}</p>`
-  }
-  return `<p>Dear ${clientName},</p>
-<p><strong>Final notice:</strong> invoice <strong>${invoiceNumber}</strong> for <strong>${amount}</strong> (due ${dueDate}) is now significantly overdue and services may be paused if payment isn't received shortly.</p>
-<p><a href="${url}">View &amp; pay invoice →</a></p>
-<p>Please reach out immediately if you'd like to discuss.</p>
-<p>${COMPANY.name}</p>`
-}
 
 async function run(req: NextRequest) {
   const auth = await requireCronOrFinanceWrite(req)
@@ -100,7 +78,11 @@ async function run(req: NextRequest) {
         from: `MeshMedia <${process.env.RESEND_FROM_EMAIL ?? 'invoices@m3m.ae'}>`,
         to: client.email,
         subject: `${target.subjectPrefix}: Invoice ${inv.invoice_number}`,
-        html: bodyFor(target.tone, clientName, inv.invoice_number, amount, dueDateLabel, url),
+        html: reminderHtml({
+          tone: target.tone, clientName, invoiceNumber: inv.invoice_number,
+          balance: Number(inv.total) - Number(inv.amount_paid ?? 0), dueDate: dueDateLabel, viewUrl: url,
+          payUrl: `${baseUrl}/api/invoices/${inv.id}/pay?token=${encodeURIComponent((inv as any).public_token ?? '')}`,
+        }),
       })
       if (sendError) { skipped.push(`${inv.invoice_number} (send failed)`); continue }
     }
