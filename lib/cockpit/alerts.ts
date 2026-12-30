@@ -67,19 +67,30 @@ export async function detectAlerts(db: SupabaseClient): Promise<AlertCandidate[]
   const today = dubaiToday()
   const out: AlertCandidate[] = []
 
-  // 1. Content sent to a client and still not approved after N days.
+  // 1. Content sent to a client and still not approved after N days —
+  //    one alert per client (not per post), so 40 reels don't make 40 alerts.
   const { data: content } = await db.from('content_items')
-    .select('id, title, manager_decided_at, updated_at, client:clients(company_name)')
+    .select('id, title, client_id, manager_decided_at, updated_at, client:clients(company_name)')
     .eq('status', 'pending_client')
+  const waiting = new Map<string, { client: string; n: number; oldest: number; title: string }>()
   for (const c of (content ?? []) as any[]) {
     const since = c.manager_decided_at ?? c.updated_at
     const days = since ? daysSince(since) : 0
     if (days < ALERT_RULES.contentWaitingDays) continue
-    const client = one<any>(c.client)?.company_name ?? 'the client'
+    const key = c.client_id ?? 'none'
+    const cur = waiting.get(key) ?? { client: one<any>(c.client)?.company_name ?? 'the client', n: 0, oldest: 0, title: c.title }
+    cur.n++
+    if (days > cur.oldest) { cur.oldest = days; cur.title = c.title }
+    waiting.set(key, cur)
+  }
+  for (const [clientId, w] of Array.from(waiting.entries())) {
     out.push({
-      alert_key: `content_waiting:${c.id}`, kind: 'content_waiting', audience: 'managers', severity: 'normal',
-      title: `“${c.title}” has waited ${days} days for ${client}`,
-      body: 'Sent for approval and not answered yet — worth a nudge.', href: '/content', entity_type: 'content_item', entity_id: c.id,
+      alert_key: `content_waiting:client:${clientId}`, kind: 'content_waiting', audience: 'managers', severity: 'normal',
+      title: w.n === 1
+        ? `“${w.title}” has waited ${w.oldest} days for ${w.client}`
+        : `${plural(w.n, 'post')} waiting on ${w.client} — oldest ${w.oldest} days`,
+      body: 'Sent for approval and not answered yet — worth a nudge.', href: '/content',
+      entity_type: clientId !== 'none' ? 'client' : null, entity_id: clientId !== 'none' ? clientId : null,
     })
   }
 
